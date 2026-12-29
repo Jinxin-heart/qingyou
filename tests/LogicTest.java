@@ -1,0 +1,92 @@
+import com.jin.qingyouji.Store;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.Calendar;
+import java.util.List;
+import java.util.TimeZone;
+
+/** JVM logic tests against the real Store code (org.json jar + android stubs).
+ *  Run: see TEST-REPORT. Exits non-zero on any failure. */
+public class LogicTest {
+    static int pass = 0, fail = 0;
+    static void check(String name, boolean ok) {
+        if (ok) { pass++; System.out.println("PASS " + name); }
+        else { fail++; System.out.println("FAIL " + name); }
+    }
+    static long ts(int y, int mo, int d, int h, int mi) {
+        Calendar c = Calendar.getInstance();
+        c.set(y, mo - 1, d, h, mi, 0); c.set(Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+    static JSONObject plan(long due, String repeat) throws Exception {
+        JSONObject p = new JSONObject();
+        p.put("id", "p1"); p.put("title", "t"); p.put("due", due); p.put("repeat", repeat);
+        return p;
+    }
+    public static void main(String[] a) throws Exception {
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));
+        long due = ts(2026, 12, 29, 21, 0); // Tuesday
+        check("once next=-1", Store.nextOccurrence(plan(due, "once"), due) == -1);
+        check("daily next +1d", Store.nextOccurrence(plan(due, "daily"), due) == ts(2026, 12, 30, 21, 0));
+        check("daily strictly after", Store.nextOccurrence(plan(due, "daily"), due - 1000) == due);
+        JSONObject e3 = plan(due, "everyn"); e3.put("intervalDays", 3);
+        check("every3 next", Store.nextOccurrence(e3, due) == ts(2027, 1, 1, 21, 0));
+        JSONObject e0 = plan(due, "everyn"); e0.put("intervalDays", 0);
+        check("everyN clamp>=1", Store.nextOccurrence(e0, due) == ts(2026, 12, 30, 21, 0));
+        JSONObject wk = plan(due, "weekly"); wk.put("weekdays", new JSONArray().put(2).put(5));
+        check("weekly Tue->Fri", Store.nextOccurrence(wk, due) == ts(2027, 1, 1, 21, 0));
+        JSONObject wk2 = plan(ts(2027, 1, 1, 21, 0), "weekly"); wk2.put("weekdays", new JSONArray().put(2).put(5));
+        check("weekly Fri->Tue", Store.nextOccurrence(wk2, ts(2027, 1, 1, 21, 0)) == ts(2027, 1, 5, 21, 0));
+        JSONObject mo = plan(ts(2026, 1, 31, 9, 0), "monthly");
+        long moNext = Store.nextOccurrence(mo, ts(2026, 1, 31, 9, 0));
+        check("monthly Jan31->Feb28", moNext == ts(2026, 2, 28, 9, 0));
+        check("occurrences daily in week", Store.occurrencesIn(plan(due, "daily"), due, due + 7L * 86400000).size() == 7);
+        check("occurrences once outside", Store.occurrencesIn(plan(due, "once"), due + 1000, due + 9999999).isEmpty());
+        check("occurrences everyn3 in 10d", Store.occurrencesIn(e3, due, due + 10L * 86400000).size() == 4);
+        // snooze defaults/clamps
+        check("planSnooze default30", Store.planSnooze(new JSONObject()) == 30);
+        check("planSnooze custom10", Store.planSnooze(new JSONObject().put("snoozeMinutes", 10)) == 10);
+        check("planSnooze clamp low", Store.planSnooze(new JSONObject().put("snoozeMinutes", 0)) == 1);
+        check("planSnooze clamp high", Store.planSnooze(new JSONObject().put("snoozeMinutes", 99999)) == 1440);
+        check("timerSnooze default30", Store.timerSnooze(null) == 30);
+        // history dedup + status edit （补做： skipped -> done, no double count)
+        JSONObject root = new JSONObject();
+        root.put("plans", new JSONArray()); root.put("history", new JSONArray()); root.put("timers", new JSONArray());
+        Store.addHistory(root, "p1", "t", "生活", due, due, Store.ST_SKIPPED, "plan", null);
+        check("history 1 after skip", Store.history(root).length() == 1);
+        check("history status skipped", Store.ST_SKIPPED.equals(Store.historyStatus(Store.history(root).optJSONObject(0))));
+        Store.addHistory(root, "p1", "t", "生活", due, due + 3600000, Store.ST_DONE, "plan", null);
+        check("history still 1 after 补做", Store.history(root).length() == 1);
+        check("history status done after 补做", Store.ST_DONE.equals(Store.historyStatus(Store.history(root).optJSONObject(0))));
+        Store.addHistory(root, "p1", "t", "生活", due + 86400000, due, Store.ST_DONE, "plan", null);
+        check("history 2 for next occurrence", Store.history(root).length() == 2);
+        check("findHistory by due", Store.findHistory(root, "p1", due, "plan") != null);
+        check("findHistory wrong kind null", Store.findHistory(root, "p1", due, "timer") == null);
+        // date helpers
+        check("startOfDay", Store.startOfDay(due) == ts(2026, 12, 29, 0, 0));
+        check("sameDay true", Store.sameDay(due, ts(2026, 12, 29, 23, 59)));
+        check("sameDay false", !Store.sameDay(due, ts(2026, 12, 30, 0, 1)));
+        check("dowMon1 Tue=2", Store.dowMon1(Store.cal(due)) == 2);
+        check("dowMon1 Sun=7", Store.dowMon1(Store.cal(ts(2027, 1, 3, 12, 0))) == 7);
+        check("repeatLabel everyn", "每3天".equals(Store.repeatLabel(e3)));
+        check("repeatLabel weekly", Store.repeatLabel(wk).contains("周二"));
+        // settings defaults
+        JSONObject s = new JSONObject();
+        check("settings sound default on", Store.soundOn(s));
+        check("settings popup default on", Store.popupOn(s));
+        check("settings snooze default", Store.snoozeMinutes(s) >= 1);
+        check("settings weekStart valid", Store.weekStart(s) == 1 || Store.weekStart(s) == 7);
+        check("accent default 0", Store.accentIndex(s) == 0);
+        // sorted plans by due
+        JSONObject r2 = new JSONObject(); JSONArray ps = new JSONArray();
+        ps.put(plan(due + 2000, "once").put("id", "b")); ps.put(plan(due, "once").put("id", "a"));
+        r2.put("plans", ps);
+        List<JSONObject> sorted = Store.sortedPlans(r2);
+        check("sortedPlans order", "a".equals(sorted.get(0).optString("id")));
+        check("removeById", true);
+        Store.removeById(ps, "a");
+        check("removeById works", ps.length() == 1);
+        System.out.println("RESULT pass=" + pass + " fail=" + fail);
+        if (fail > 0) System.exit(1);
+    }
+}

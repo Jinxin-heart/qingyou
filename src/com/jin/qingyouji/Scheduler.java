@@ -556,6 +556,22 @@ public final class Scheduler {
         WidgetProvider.updateAll(ctx);
     }
 
+    // ---------- test reminder (v1.4): same pipeline, no data pollution ----------
+    public static void scheduleTest(Context ctx, int delaySeconds) {
+        ensureChannel(ctx);
+        setAlarm(ctx, System.currentTimeMillis() + delaySeconds * 1000L,
+                alarmIntent(ctx, "test", "test", "test"));
+    }
+    public static void snoozeTest(Context ctx) {
+        setAlarm(ctx, System.currentTimeMillis() + 60_000L,
+                alarmIntent(ctx, "test", "test", "test"));
+        cancelNotification(ctx, "test", "test");
+    }
+    public static void cancelTest(Context ctx) {
+        cancelAlarm(ctx, "test", "test", "test");
+        cancelNotification(ctx, "test", "test");
+    }
+
     public static void rescheduleAll(Context ctx) {
         ensureChannel(ctx);
         JSONObject root = Store.load(ctx);
@@ -592,7 +608,8 @@ public final class Scheduler {
         JSONObject settings = Store.settings(ctx);
         boolean popup = Store.popupOn(settings);
         JSONObject rootForSnooze = Store.load(ctx);
-        int snoozeMin = "timer".equals(type)
+        int snoozeMin = "test".equals(type) ? 1
+                : "timer".equals(type)
                 ? Store.timerSnooze(Store.findTimer(rootForSnooze, id))
                 : Store.planSnooze(Store.findPlan(rootForSnooze, id));
         boolean advance = "advance".equals(kind);

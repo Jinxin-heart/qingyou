@@ -45,14 +45,18 @@ public class PopupActivity extends Activity {
 
         JSONObject root = Store.load(this);
         final JSONObject settings = Store.settings(root);
-        final int snoozeMin = "timer".equals(type)
+        final int snoozeMin = "test".equals(type) ? 1
+                : "timer".equals(type)
                 ? Store.timerSnooze(Store.findTimer(root, id))
                 : Store.planSnooze(Store.findPlan(root, id));
         accent = Store.ACCENTS[Store.accentIndex(settings)];
         dark = Store.isDark(this, settings);
         String title = "提醒";
         String detail = "";
-        if ("timer".equals(type)) {
+        if ("test".equals(type)) {
+            title = "测试提醒";
+            detail = "提醒链路正常：闹钟触发、通知和弹窗都到了。\n点「做」或「今日不做」关闭，点「晚点做」1 分钟后再测一次。";
+        } else if ("timer".equals(type)) {
             JSONObject t = Store.findTimer(root, id);
             if (t != null) {
                 title = t.optString("title", "短时提醒");
@@ -90,7 +94,7 @@ public class PopupActivity extends Activity {
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setPadding(dp(26), dp(30), dp(26), dp(24));
         GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(dark ? 0xFF1B2426 : Color.WHITE);
+        cardBg.setColor(dark ? 0xFF142A2D : Color.WHITE);
         cardBg.setCornerRadius(dp(30));
         card.setBackground(cardBg);
         card.setElevation(dp(12));
@@ -149,9 +153,12 @@ public class PopupActivity extends Activity {
         card.addView(makeButton("做", true, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if ("timer".equals(type)) Scheduler.completeTimer(PopupActivity.this, id);
+                if ("test".equals(type)) Scheduler.cancelTest(PopupActivity.this);
+                else if ("timer".equals(type)) Scheduler.completeTimer(PopupActivity.this, id);
                 else Scheduler.completePlan(PopupActivity.this, id);
-                Toast.makeText(PopupActivity.this, "已记录完成，记入统计", Toast.LENGTH_SHORT).show();
+                Toast.makeText(PopupActivity.this,
+                        "test".equals(type) ? "测试完成" : "已记录完成，记入统计",
+                        Toast.LENGTH_SHORT).show();
                 finish();
             }
         }));
@@ -159,7 +166,9 @@ public class PopupActivity extends Activity {
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        if ("timer".equals(type)) {
+                        if ("test".equals(type)) {
+                            Scheduler.snoozeTest(PopupActivity.this);
+                        } else if ("timer".equals(type)) {
                             Scheduler.snoozeTimer(PopupActivity.this, id, snoozeMin);
                         } else {
                             Scheduler.snoozePlan(PopupActivity.this, id, snoozeMin);
@@ -172,10 +181,12 @@ public class PopupActivity extends Activity {
         card.addView(makeButton("今日不做", false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if ("timer".equals(type)) Scheduler.skipTimer(PopupActivity.this, id);
+                if ("test".equals(type)) Scheduler.cancelTest(PopupActivity.this);
+                else if ("timer".equals(type)) Scheduler.skipTimer(PopupActivity.this, id);
                 else Scheduler.skipPlan(PopupActivity.this, id);
                 Toast.makeText(PopupActivity.this,
-                        "今天先跳过，已记为今日不做", Toast.LENGTH_SHORT).show();
+                        "test".equals(type) ? "测试已关闭" : "今天先跳过，已记为今日不做",
+                        Toast.LENGTH_SHORT).show();
                 finish();
             }
         }));
@@ -214,7 +225,7 @@ public class PopupActivity extends Activity {
         d.setCornerRadius(dp(28));
         b.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(
-                        primary ? 0x33FFFFFF : 0x220E7C86), d, null));
+                        primary ? 0x33FFFFFF : 0x220FB5BA), d, null));
         b.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View view, MotionEvent e) {
                 int action = e.getActionMasked();

@@ -3,3 +3,4 @@ build/
 .ks-pass
 *.apk
 *.muse-github-snapshot-sync.json
+tests/json.jar

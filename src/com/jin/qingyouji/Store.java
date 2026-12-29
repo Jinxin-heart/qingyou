@@ -114,7 +114,7 @@ public final class Store {
     // Accent palettes: name, main, deep, bright
     public static final String[] ACCENT_NAMES = {"青色", "海蓝", "紫罗兰", "琥珀橙", "玫瑰红"};
     public static final int[][] ACCENTS = {
-            {0xFF0E7C86, 0xFF0A5A63, 0xFF12B5A5},
+            {0xFF0FB5BA, 0xFF0A8A94, 0xFF2DD4BF},
             {0xFF1D6FD1, 0xFF155AAB, 0xFF3E9BFF},
             {0xFF7C4DBE, 0xFF5E35A0, 0xFF9D6FE0},
             {0xFFD97A16, 0xFFB45F0E, 0xFFF59E2E},

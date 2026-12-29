@@ -1,125 +1,77 @@
 #!/usr/bin/env python3
-"""Generate 青悠记 icons: teal gradient + elegant serif 青 + subtle leaf arc."""
-from PIL import Image, ImageDraw, ImageFont, ImageFilter
+"""青悠记 icon v1.4: NO text. White leaf mark with a cyan check vein and
+soft ripple arcs, on a bright cyan-teal gradient (#2DD4BF -> #0A9DB5)."""
+from PIL import Image, ImageDraw
 import math, os
-
 BASE = os.path.expanduser("~/workspace/qingyouji-android")
 OUT_PREVIEW = os.path.expanduser("~/workspace/your_files/qingyouji/icon-preview.png")
-FONT = "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc"
-
+SS = 4
 def gradient(size):
+    if size > 256:
+        return gradient(256).resize((size, size), Image.BILINEAR)
     img = Image.new("RGB", (size, size))
-    top = (20, 163, 168)      # #14A3A8
-    bottom = (7, 84, 99)      # #075463
+    top, mid, bottom = (45,212,191), (15,181,186), (10,157,181)
     px = img.load()
     for y in range(size):
         for x in range(size):
             t = (x + y) / (2 * size)
-            px[x, y] = tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3))
+            a, b, u = (top, mid, t*2) if t < 0.5 else (mid, bottom, (t-0.5)*2)
+            px[x, y] = tuple(int(a[i] + (b[i]-a[i])*u) for i in range(3))
     return img
-
-def draw_motif(img, scale=1.0, alpha_text=255):
-    """Draw 青 + leaf arc + small check dot on RGBA img, centered."""
-    size = img.width
-    overlay = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(overlay)
-    # soft highlight
-    d.ellipse([-size*0.25, -size*0.45, size*0.75, size*0.35],
-              fill=(255, 255, 255, 36))
-    # thin ring arc (clock hint), mint
-    ring = [size*0.14, size*0.14, size*0.86, size*0.86]
-    d.arc(ring, start=115, end=425, fill=(190, 240, 235, 150),
-          width=max(2, int(size*0.012)))
-    # leaf at top-right of ring: smooth two-arc leaf shape
-    cx, cy = size*0.765, size*0.215
-    L, W = size*0.105, size*0.052
-    ang = math.radians(-42)
-    pts = []
-    for i in range(41):
-        t = i / 40.0
-        along = (t - 0.5) * 2 * L
-        width = math.sin(math.pi * t) * W
-        for sign in (1,):
-            x = cx + along * math.cos(ang) - sign * width * math.sin(ang)
-            y = cy + along * math.sin(ang) + sign * width * math.cos(ang)
-            pts.append((x, y))
-    for i in range(40, -1, -1):
-        t = i / 40.0
-        along = (t - 0.5) * 2 * L
-        width = math.sin(math.pi * t) * W
-        x = cx + along * math.cos(ang) + width * math.sin(ang)
-        y = cy + along * math.sin(ang) - width * math.cos(ang)
-        pts.append((x, y))
-    d.polygon(pts, fill=(165, 232, 208, 240))
-    tip = (cx + L*0.92*math.cos(ang), cy + L*0.92*math.sin(ang))
-    base = (cx - L*0.92*math.cos(ang), cy - L*0.92*math.sin(ang))
-    d.line([base, tip], fill=(10, 95, 105, 200), width=max(2, int(size*0.008)))
-    img.alpha_composite(overlay)
-
-    # 青 character, serif, white with soft shadow
-    font_size = int(size * 0.52 * scale)
-    try:
-        font = ImageFont.truetype(FONT, font_size, index=2)  # SC face
-    except Exception:
-        font = ImageFont.truetype(FONT, font_size)
-    text_layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    td = ImageDraw.Draw(text_layer)
-    bbox = td.textbbox((0, 0), "青", font=font)
-    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    x = (size - tw) / 2 - bbox[0]
-    y = (size - th) / 2 - bbox[1] - size * 0.015
-    td.text((x, y + size*0.012), "青", font=font, fill=(4, 60, 70, 130))
-    text_layer = text_layer.filter(ImageFilter.GaussianBlur(size*0.008))
-    img.alpha_composite(text_layer)
-    d2 = ImageDraw.Draw(img)
-    d2.text((x, y), "青", font=font, fill=(255, 255, 255, alpha_text))
-    # small gold check-seal dot bottom right of character
-    r = size * 0.030
-    cx, cy = size*0.70, size*0.73
-    d2.ellipse([cx-r, cy-r, cx+r, cy+r], fill=(245, 197, 107, 255))
-    w = max(2, int(size*0.011))
-    d2.line([(cx-r*0.45, cy), (cx-r*0.1, cy+r*0.4), (cx+r*0.5, cy-r*0.4)],
-            fill=(10, 95, 105, 255), width=w, joint="curve")
+def leaf_points(cx, cy, length, width, ang_deg):
+    ang = math.radians(ang_deg); pts = []
+    for i in range(61):
+        t = i/60.0; along = (t-0.5)*length
+        w = math.sin(math.pi*t)**0.8 * width/2
+        pts.append((cx + along*math.cos(ang) - w*math.sin(ang), cy + along*math.sin(ang) + w*math.cos(ang)))
+    for i in range(60, -1, -1):
+        t = i/60.0; along = (t-0.5)*length
+        w = math.sin(math.pi*t)**0.8 * width/2
+        pts.append((cx + along*math.cos(ang) + w*math.sin(ang), cy + along*math.sin(ang) - w*math.cos(ang)))
+    return pts
+def draw_mark(img):
+    s = img.width
+    hl = Image.new("RGBA", (s, s), (0,0,0,0))
+    ImageDraw.Draw(hl).ellipse([-s*0.3, -s*0.5, s*0.7, s*0.3], fill=(255,255,255,42))
+    img.alpha_composite(hl)
+    d = ImageDraw.Draw(img)
+    for r, alpha, wdt in [(0.30,150,0.016),(0.40,90,0.014)]:
+        box = [s*(0.5-r), s*(0.86-r*0.42), s*(0.5+r), s*(0.86+r*0.42)]
+        d.arc(box, start=15, end=165, fill=(204,251,241,alpha), width=max(2,int(s*wdt)))
+    d.polygon(leaf_points(s*0.54, s*0.45, s*0.68, s*0.34, -50), fill=(255,255,255,255))
+    d.polygon(leaf_points(s*0.29, s*0.30, s*0.30, s*0.17, -130), fill=(167,243,208,235))
+    w = max(3, int(s*0.055))
+    pts = [(s*0.385,s*0.505),(s*0.485,s*0.605),(s*0.665,s*0.375)]
+    d.line(pts, fill=(10,166,178,255), width=w, joint="curve")
+    for (x,y) in pts:
+        d.ellipse([x-w/2,y-w/2,x+w/2,y+w/2], fill=(10,166,178,255))
     return img
-
+def full_icon(size):
+    big = gradient(size*SS).convert("RGBA"); draw_mark(big)
+    return big.resize((size,size), Image.LANCZOS)
 def rounded(img, radius_ratio=0.22):
     size = img.width
-    mask = Image.new("L", (size, size), 0)
-    md = ImageDraw.Draw(mask)
-    md.rounded_rectangle([0, 0, size-1, size-1], radius=int(size*radius_ratio), fill=255)
-    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    out.paste(img, (0, 0), mask)
-    return out
-
-def full_icon(size):
-    img = gradient(size).convert("RGBA")
-    draw_motif(img)
-    return img
-
-os.makedirs(os.path.dirname(OUT_PREVIEW), exist_ok=True)
-# Preview 512 rounded
-preview = rounded(full_icon(1024)).resize((512, 512), Image.LANCZOS)
-preview.save(OUT_PREVIEW)
-print("preview", OUT_PREVIEW)
-
-# Adaptive icon layers (432)
-bg_dir = os.path.join(BASE, "res/drawable-nodpi")
-os.makedirs(bg_dir, exist_ok=True)
-gradient(432).save(os.path.join(bg_dir, "ic_launcher_background.png"))
-fg = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
-# motif inside safe zone: draw on larger canvas then shrink into center
-motif = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
-draw_motif(motif, scale=0.92)
-fg.alpha_composite(motif)
-fg.save(os.path.join(bg_dir, "ic_launcher_foreground.png"))
-print("adaptive layers done")
-
-# Legacy mipmap PNGs
-for folder, px in [("mipmap-mdpi", 48), ("mipmap-hdpi", 72), ("mipmap-xhdpi", 96),
-                   ("mipmap-xxhdpi", 144), ("mipmap-xxxhdpi", 192)]:
-    d = os.path.join(BASE, "res", folder)
-    os.makedirs(d, exist_ok=True)
-    icon = rounded(full_icon(512)).resize((px, px), Image.LANCZOS)
-    icon.save(os.path.join(d, "ic_launcher.png"))
-    icon.save(os.path.join(d, "ic_launcher_round.png"))
-print("legacy mipmaps done")
+    mask = Image.new("L", (size*SS, size*SS), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0,0,size*SS-1,size*SS-1], radius=int(size*SS*radius_ratio), fill=255)
+    mask = mask.resize((size,size), Image.LANCZOS)
+    out = Image.new("RGBA", (size,size), (0,0,0,0)); out.paste(img,(0,0),mask); return out
+if __name__ == "__main__":
+    os.makedirs(os.path.dirname(OUT_PREVIEW), exist_ok=True)
+    prev = Image.new("RGBA", (760,560), (240,250,249,255))
+    prev.alpha_composite(rounded(full_icon(512)), (24,24))
+    prev.alpha_composite(rounded(full_icon(192)), (570,24))
+    prev.alpha_composite(rounded(full_icon(96)), (570,240))
+    prev.alpha_composite(rounded(full_icon(48)), (570,360))
+    prev.convert("RGB").save(OUT_PREVIEW); print("preview", OUT_PREVIEW)
+    bg_dir = os.path.join(BASE, "res/drawable-nodpi"); os.makedirs(bg_dir, exist_ok=True)
+    gradient(432).save(os.path.join(bg_dir,"ic_launcher_background.png"))
+    fg_big = Image.new("RGBA", (432*SS,432*SS), (0,0,0,0))
+    mark = Image.new("RGBA", (300*SS,300*SS), (0,0,0,0)); draw_mark(mark)
+    fg_big.alpha_composite(mark, (66*SS,60*SS))
+    fg_big.resize((432,432), Image.LANCZOS).save(os.path.join(bg_dir,"ic_launcher_foreground.png"))
+    print("adaptive layers done")
+    for folder, px in [("mipmap-mdpi",48),("mipmap-hdpi",72),("mipmap-xhdpi",96),("mipmap-xxhdpi",144),("mipmap-xxxhdpi",192)]:
+        d = os.path.join(BASE,"res",folder); os.makedirs(d, exist_ok=True)
+        icon = rounded(full_icon(512)).resize((px,px), Image.LANCZOS)
+        icon.save(os.path.join(d,"ic_launcher.png")); icon.save(os.path.join(d,"ic_launcher_round.png"))
+    print("legacy mipmaps done")

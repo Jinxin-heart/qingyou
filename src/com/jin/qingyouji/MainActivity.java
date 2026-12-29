@@ -55,7 +55,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 青悠记 v1.3 — modern UI, custom date/time wheel pickers, press feedback.
+ * 青悠记 v1.4 — modern UI, custom date/time wheel pickers, press feedback.
  * Soft teal-tinted background, white rounded cards, floating pill bottom nav
  * with a raised circular 今日 button in the center (default page).
  * All data/scheduling logic lives in Store/Scheduler and is unchanged from v1.0.
@@ -79,16 +79,17 @@ public class MainActivity extends Activity {
         TEAL = accent[0]; TEAL_DEEP = accent[1]; TEAL_BRIGHT = accent[2];
         ACCENT_A = accent[0]; ACCENT_B = accent[2];
         if (darkMode) {
-            BG = 0xFF10181A; CARD = 0xFF1B2426; INK = 0xFFE8F1EF;
-            MUTED = 0xFF9DB3AF; FAINT = 0xFF6E8380;
-            SOFT = 0xFF22363A; SOFT2 = 0xFF1E2C2F; LINE = 0xFF2A3A3D;
+            BG = 0xFF0B1B1D; CARD = 0xFF142A2D; INK = 0xFFEFFCFA;
+            MUTED = 0xFFA8C8C4; FAINT = 0xFF7FA8A3;
+            SOFT = 0xFF17444A; SOFT2 = 0xFF12353A; LINE = 0xFF1F4A50;
+            TEAL = accent[2]; // bright cyan reads 青色 on dark
             AMBER = 0xFFF0A840; AMBER_SOFT = 0xFF3A2E1A;
             RED = 0xFFF0716B; RED_SOFT = 0xFF3D2321;
             GREEN = 0xFF2FBF8F; GREEN_SOFT = 0xFF1C332A;
         } else {
-            BG = 0xFFF3F8F7; CARD = Color.WHITE; INK = 0xFF1C2E2C;
-            MUTED = 0xFF6E8380; FAINT = 0xFF9DB3AF;
-            SOFT = 0xFFE3F2F0; SOFT2 = 0xFFEFF7F5; LINE = 0xFFE1ECEA;
+            BG = 0xFFF0FAF9; CARD = Color.WHITE; INK = 0xFF14302E;
+            MUTED = 0xFF5F7F7B; FAINT = 0xFF8FB5B0;
+            SOFT = 0xFFD7F5F2; SOFT2 = 0xFFE9FBF8; LINE = 0xFFCFEFEC;
             AMBER = 0xFFE08A1E; AMBER_SOFT = 0xFFFFF1DE;
             RED = 0xFFD9534A; RED_SOFT = 0xFFFDECEA;
             GREEN = 0xFF1FA97A; GREEN_SOFT = 0xFFE2F5EC;
@@ -146,7 +147,7 @@ public class MainActivity extends Activity {
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         int sidePad = isLandscape() ? dp(72) : dp(20);
-        content.setPadding(sidePad, dp(6), sidePad, dp(28));
+        content.setPadding(sidePad, dp(6), sidePad, dp(40));
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -188,15 +189,16 @@ public class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(20), dp(18), dp(20), dp(10));
 
-        // logo mark: teal gradient rounded square with 青
-        TextView logo = new TextView(this);
-        logo.setText("青");
-        logo.setTextSize(19);
-        logo.setTextColor(Color.WHITE);
-        logo.setTypeface(Typeface.create("serif", Typeface.BOLD));
-        logo.setGravity(Gravity.CENTER);
-        logo.setBackground(gradient(ACCENT_A, ACCENT_B, dp(13)));
+        // logo mark: leaf+check icon (no text) on bright cyan gradient
+        FrameLayout logo = new FrameLayout(this);
+        logo.setBackground(gradient(ACCENT_B, ACCENT_A, dp(13)));
         logo.setElevation(dp(4));
+        ImageView logoImg = new ImageView(this);
+        logoImg.setImageResource(R.drawable.ic_launcher_foreground);
+        logoImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(dp(56), dp(56));
+        logoLp.gravity = Gravity.CENTER;
+        logo.addView(logoImg, logoLp);
         header.addView(logo, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
         LinearLayout texts = new LinearLayout(this);
@@ -229,23 +231,31 @@ public class MainActivity extends Activity {
     }
 
     private View buildBottomNav() {
+        // Nav geometry (v1.4 fix): pill 64dp, floating, max-width 560dp centered
+        // in landscape; center circle 56dp raised so ~18dp protrudes above the
+        // pill. CRITICAL z-order: centerWrap elevation (18) must exceed the
+        // pill elevation (6) — in v1.3 the pill (10) covered the circle (8),
+        // leaving only a sliver visible. centerWrap is also added last and
+        // brought to front.
         FrameLayout wrap = new FrameLayout(this);
-        wrap.setPadding(dp(16), dp(14), dp(16), dp(14));
         wrap.setBackgroundColor(BG);
+        wrap.setClipChildren(false);
+        wrap.setClipToPadding(false);
 
-        // floating white pill bar
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int barW = Math.min(screenW - dp(32), dp(560));
+
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(8), dp(8), dp(8), dp(8));
+        bar.setPadding(dp(8), dp(4), dp(8), dp(4));
         bar.setBackground(rounded(CARD, dp(32), 0));
-        bar.setElevation(dp(10));
-        FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(72));
-        barLp.gravity = Gravity.BOTTOM;
+        bar.setElevation(dp(6));
+        FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(barW, dp(64));
+        barLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        barLp.bottomMargin = dp(12);
         wrap.addView(bar, barLp);
 
-        // slots: 今日(0) 日历(1) 新建(center +) 短时(2) 设置(3)
         final int[] slotTab = {0, 1, -1, 2, 3};
         final String[] slotName = {"今日", "日历", "新建", "短时", "设置"};
         final int[] slotIcon = {R.drawable.ic_today, R.drawable.ic_calendar,
@@ -261,7 +271,7 @@ public class MainActivity extends Activity {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(0, dp(4), 0, dp(4));
+            item.setPadding(0, dp(2), 0, dp(2));
 
             FrameLayout pill = new FrameLayout(this);
             ImageView iv = icon(slotIcon[slot], FAINT, 23);
@@ -286,20 +296,22 @@ public class MainActivity extends Activity {
             bar.addView(item, new LinearLayout.LayoutParams(0, dp(56), 1f));
         }
 
-        // raised circular center button （今日）
+        // raised circular center button （新建） — above the pill
         centerWrap = new LinearLayout(this);
         centerWrap.setOrientation(LinearLayout.VERTICAL);
         centerWrap.setGravity(Gravity.CENTER_HORIZONTAL);
+        centerWrap.setClipChildren(false);
+        centerWrap.setElevation(dp(18));
         centerCircle = new FrameLayout(this);
-        centerIcon = icon(R.drawable.ic_plus, Color.WHITE, 28);
-        FrameLayout.LayoutParams ciLp = new FrameLayout.LayoutParams(dp(27), dp(27));
+        centerIcon = icon(R.drawable.ic_plus, Color.WHITE, 27);
+        FrameLayout.LayoutParams ciLp = new FrameLayout.LayoutParams(dp(26), dp(26));
         ciLp.gravity = Gravity.CENTER;
         centerCircle.addView(centerIcon, ciLp);
-        centerCircle.setElevation(dp(8));
-        centerWrap.addView(centerCircle, new LinearLayout.LayoutParams(dp(62), dp(62)));
+        centerCircle.setElevation(dp(18));
+        centerWrap.addView(centerCircle, new LinearLayout.LayoutParams(dp(56), dp(56)));
         centerLabel = tv("新建", 11.5f, TEAL, true);
         centerLabel.setGravity(Gravity.CENTER);
-        centerLabel.setPadding(0, dp(3), 0, 0);
+        centerLabel.setPadding(0, dp(2), 0, 0);
         centerWrap.addView(centerLabel);
         feedback(centerWrap);
         centerWrap.setContentDescription("新建规划");
@@ -309,9 +321,14 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams cwLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cwLp.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
+        cwLp.topMargin = dp(2);
         wrap.addView(centerWrap, cwLp);
+        centerWrap.bringToFront();
+        // wrap height: circle top(2) + protrusion + pill(64) + bottom margin(12)
+        // pill top = 94-12-64 = 18; circle 2..58 protrudes 16dp above pill,
+        // label sits at ~60..76 inside pill area, fully visible.
         wrap.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(112)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(94)));
         return wrap;
     }
 
@@ -330,7 +347,9 @@ public class MainActivity extends Activity {
         centerIcon.setColorFilter(Color.WHITE);
         centerLabel.setTextColor(TEAL);
         centerLabel.setTypeface(Typeface.DEFAULT_BOLD);
-        centerCircle.setElevation(dp(8));
+        centerCircle.setElevation(dp(18));
+        centerWrap.setElevation(dp(18));
+        centerWrap.bringToFront();
     }
 
     // ---------- rendering dispatch ----------
@@ -520,7 +539,33 @@ public class MainActivity extends Activity {
 
         if (focus.isEmpty()) {
             content.addView(emptyCard(R.drawable.ic_leaf,
-                    "还没有规划", "点底部中间的 ＋，写下你的第一条规划吧"));
+                    "还没有规划", "写下你的第一条规划，或者先来个短时提醒"));
+            LinearLayout quick = new LinearLayout(this);
+            quick.setOrientation(LinearLayout.HORIZONTAL);
+            quick.setPadding(0, dp(12), 0, 0);
+            TextView q1 = tv("＋ 新建规划", 14.5f, Color.WHITE, true);
+            q1.setGravity(Gravity.CENTER);
+            q1.setPadding(0, dp(13), 0, dp(13));
+            q1.setBackground(ripple(gradient(ACCENT_A, ACCENT_B, dp(22)), 0x33FFFFFF));
+            feedback(q1);
+            q1.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showPlanEditor(null); }
+            });
+            quick.addView(q1, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            View qgap = new View(this);
+            quick.addView(qgap, new LinearLayout.LayoutParams(dp(12), 1));
+            TextView q2 = tv("💧 30 分钟后喝水", 14.5f, TEAL, true);
+            q2.setGravity(Gravity.CENTER);
+            q2.setPadding(0, dp(13), 0, dp(13));
+            q2.setBackground(ripple(rounded(SOFT, dp(22), 0), accentAlpha(0x22)));
+            feedback(q2);
+            q2.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showTimerDialog("喝水", 30); }
+            });
+            quick.addView(q2, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            content.addView(quick);
         } else {
             boolean upcomingLabelShown = false;
             for (JSONObject plan : focus) {
@@ -2077,6 +2122,22 @@ public class MainActivity extends Activity {
                         });
                     }
                 }));
+        remind.addView(rowDivider());
+        remind.addView(valueRow(R.drawable.ic_bell, TEAL, "测试提醒 · 10 秒后",
+                "锁屏等待，验证弹窗", new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Scheduler.scheduleTest(MainActivity.this, 10);
+                        toast("10 秒后提醒，请锁屏或划掉 App 等待");
+                    }
+                }));
+        remind.addView(rowDivider());
+        remind.addView(valueRow(R.drawable.ic_timer, 0xFF12A594, "测试提醒 · 1 分钟后",
+                "留时间锁屏/切后台", new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Scheduler.scheduleTest(MainActivity.this, 60);
+                        toast("1 分钟后提醒，请锁屏或划掉 App 等待");
+                    }
+                }));
         content.addView(remind);
 
         // ---- 外观 ----
@@ -2158,12 +2219,38 @@ public class MainActivity extends Activity {
                     @Override public void onClick(View v) { openFullScreenSettings(); }
                 }));
         perm.addView(rowDivider());
+        boolean batteryOk = true;
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager)
+                    getSystemService(POWER_SERVICE);
+            batteryOk = pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Exception ignored) {
+        }
+        perm.addView(permRow(R.drawable.ic_activity, 0xFF12A594, "电池优化",
+                batteryOk ? "已放行，后台提醒更可靠" : "未放行，系统可能延迟提醒（可点此设置）",
+                batteryOk, new View.OnClickListener() {
+                    @Override public void onClick(View v) { openAppSettings(); }
+                }));
+        perm.addView(rowDivider());
         perm.addView(permRow(R.drawable.ic_settings, 0xFF6E8380, "应用设置",
                 "自启动 / 后台弹出 / 电池策略", null,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { openAppSettings(); }
                 }));
         content.addView(perm);
+        boolean healthOk = notifOk && exactOk && fullScreenOk;
+        TextView verdict = tv(healthOk
+                ? "✓ 提醒健康检查通过：通知、精确闹钟、全屏弹窗都已允许。再用上面的测试提醒锁屏验一次就稳了。"
+                : "⚠ 提醒健康检查未通过：上面有未允许项，点对应行去开启，再用测试提醒验证。",
+                13, healthOk ? GREEN : RED, true);
+        verdict.setBackground(rounded(healthOk ? GREEN_SOFT : RED_SOFT, dp(14), 0));
+        verdict.setPadding(dp(14), dp(11), dp(14), dp(11));
+        verdict.setLineSpacing(dp(3), 1f);
+        LinearLayout.LayoutParams verdictLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        verdictLp.setMargins(0, dp(10), 0, dp(4));
+        verdict.setLayoutParams(verdictLp);
+        content.addView(verdict);
         TextView permHint = tv("提醒由系统闹钟触发，关掉 App 也能响，不必常驻后台。"
                 + "若测出只来通知不弹窗，再到应用设置里开自启动、后台弹出和锁屏通知。",
                 12.5f, MUTED, false);
@@ -2174,9 +2261,13 @@ public class MainActivity extends Activity {
         // ---- 数据 ----
         content.addView(sectionTitle("数据"));
         LinearLayout data = groupCard();
+        long dataKb = Math.max(1, root.toString().length() / 1024);
+        long lastBackup = settings.optLong("lastBackupAt", 0);
         data.addView(valueRow(R.drawable.ic_shield, 0xFF1FA97A, "本地数据 · 不联网",
                 Store.plans(root).length() + " 条规划 · "
-                        + Store.history(root).length() + " 条历史", null));
+                        + Store.history(root).length() + " 条历史 · 约 " + dataKb + " KB"
+                        + (lastBackup > 0 ? " · 上次备份 " + Store.fmtDateTime(lastBackup)
+                        : " · 还没备份过"), null));
         data.addView(rowDivider());
         data.addView(valueRow(R.drawable.ic_backup, TEAL, "导出备份",
                 "JSON 文件", new View.OnClickListener() {
@@ -2203,18 +2294,23 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 1.3", null));
+                "版本 1.4", null));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_info, 0xFF6E8380, "使用说明",
                 "", new View.OnClickListener() {
                     @Override public void onClick(View v) { showHelpSheet(); }
                 }));
         about.addView(rowDivider());
+        about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
+                "v1.4", new View.OnClickListener() {
+                    @Override public void onClick(View v) { showChangelogSheet(); }
+                }));
+        about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_shield, 0xFF1FA97A, "隐私",
                 "本地存储 · 无网络权限", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v1.3 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v1.4 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, 0);
         content.addView(version);
@@ -2472,6 +2568,28 @@ public class MainActivity extends Activity {
         showSheet(dialog, sheet);
     }
 
+    private void showChangelogSheet() {
+        final Dialog dialog = bottomSheet();
+        LinearLayout sheet = sheetLayout(dialog);
+        TextView title = tv("更新记录", 18, INK, true);
+        title.setPadding(dp(4), dp(2), dp(4), dp(10));
+        sheet.addView(title);
+        String[][] entries = {
+                {"v1.4", "修复底栏中间按钮被遮挡；青色更明亮；新图标（叶+对勾，无字）；设置新增测试提醒与提醒健康检查；删除可撤销。"},
+                {"v1.3", "日期/时间改现代底部面板，年份 2000–2100；新建默认 5 分钟后；重复预设+自定义；点击反馈。"},
+                {"v1.2", "今日 5 条规则；日历快速年月切换；弹窗做/晚点做/今日不做，状态可改；设置扩充。"},
+                {"v1.1", "现代风格改版。"},
+                {"v1.0", "首版：规划、弹窗提醒、短时提醒、日历统计、桌面组件、本地备份。"},
+        };
+        for (String[] e : entries) {
+            TextView t = tv(e[0] + "　" + e[1], 14, INK, false);
+            t.setPadding(dp(4), dp(7), dp(4), dp(7));
+            t.setLineSpacing(dp(3), 1f);
+            sheet.addView(t);
+        }
+        showSheet(dialog, sheet);
+    }
+
     private void showHelpSheet() {
         final Dialog dialog = bottomSheet();
         LinearLayout sheet = sheetLayout(dialog);
@@ -2639,6 +2757,7 @@ public class MainActivity extends Activity {
                 out.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
                 out.flush();
                 out.close();
+                saveSetting("lastBackupAt", System.currentTimeMillis());
                 toast("备份已导出");
             } catch (Exception e) {
                 toast("导出失败：" + e.getMessage());
@@ -2952,6 +3071,45 @@ public class MainActivity extends Activity {
         row.addView(del);
         sheet.addView(row);
         showSheet(dialog, sheet);
+    }
+
+    private void showUndoDelete(final JSONObject snapshot) {
+        if (snapshot == null) { toast("已删除"); return; }
+        final Dialog dialog = bottomSheet();
+        LinearLayout sheet = sheetLayout(dialog);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = tv("已删除「" + snapshot.optString("title") + "」", 15, INK, false);
+        row.addView(t, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView undo = tv("撤销", 15.5f, TEAL, true);
+        undo.setPadding(dp(16), dp(10), dp(16), dp(10));
+        undo.setBackground(ripple(rounded(SOFT, dp(18), 0), accentAlpha(0x22)));
+        feedback(undo);
+        undo.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                JSONObject root = Store.load(MainActivity.this);
+                if (Store.findPlan(root, snapshot.optString("id")) == null) {
+                    Store.plans(root).put(snapshot);
+                    Store.save(MainActivity.this, root);
+                    Scheduler.schedulePlan(MainActivity.this, snapshot);
+                    WidgetProvider.updateAll(MainActivity.this);
+                }
+                dialog.dismiss();
+                toast("已恢复");
+                render();
+            }
+        });
+        row.addView(undo);
+        sheet.addView(row);
+        showSheet(dialog, sheet);
+        new android.os.Handler(android.os.Looper.getMainLooper())
+                .postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (dialog.isShowing()) dialog.dismiss();
+                    }
+                }, 6000);
     }
 
     // ---------- plan editor (modern grouped-card form) ----------

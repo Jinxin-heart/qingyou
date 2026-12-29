@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:colorPrimary">#0E7C86</item>
-        <item name="android:colorPrimaryDark">#0A4F57</item>
+        <item name="android:colorPrimary">#0FB5BA</item>
+        <item name="android:colorPrimaryDark">#0A8A94</item>
         <item name="android:colorAccent">#10A8A0</item>
-        <item name="android:windowBackground">#F3F8F7</item>
-        <item name="android:statusBarColor">#F3F8F7</item>
-        <item name="android:navigationBarColor">#F3F8F7</item>
+        <item name="android:windowBackground">#F0FAF9</item>
+        <item name="android:statusBarColor">#F0FAF9</item>
+        <item name="android:navigationBarColor">#F0FAF9</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorControlActivated">#0E7C86</item>
+        <item name="android:colorControlActivated">#0FB5BA</item>
     </style>
     <style name="PopupTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:colorPrimary">#0E7C86</item>
+        <item name="android:colorPrimary">#0FB5BA</item>
         <item name="android:colorAccent">#10A8A0</item>
-        <item name="android:windowBackground">#0A4F57</item>
-        <item name="android:statusBarColor">#0A4F57</item>
+        <item name="android:windowBackground">#0A8A94</item>
+        <item name="android:statusBarColor">#0A8A94</item>
         <item name="android:fontFamily">sans</item>
     </style>
 </resources>

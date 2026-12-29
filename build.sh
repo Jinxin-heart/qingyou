@@ -5,6 +5,10 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8 LANG=C.UTF-8
 cd "$(dirname "$0")"
+# Prefer persistent local JDK if system javac is absent
+if ! command -v javac >/dev/null 2>&1 && [ -x "$HOME/workspace/.tools/jdk/bin/javac" ]; then
+  export PATH="$HOME/workspace/.tools/jdk/bin:$PATH"
+fi
 
 ANDROID_HOME="${ANDROID_HOME:-$HOME/workspace/.tools/android-sdk}"
 BT="$ANDROID_HOME/build-tools/34.0.0"
@@ -30,8 +34,8 @@ echo "== aapt2 link =="
   --java "$BUILD/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 4 \
-  --version-name 1.3 \
+  --version-code 5 \
+  --version-name 1.4 \
   "$BUILD/compiled/res.zip"
 
 echo "== javac =="

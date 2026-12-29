@@ -16,13 +16,16 @@ public class ReminderReceiver extends BroadcastReceiver {
         if (type == null || id == null) return;
 
         if (Scheduler.ACTION_COMPLETE.equals(action)) {
-            if ("timer".equals(type)) Scheduler.completeTimer(ctx, id);
+            if ("test".equals(type)) Scheduler.cancelTest(ctx);
+            else if ("timer".equals(type)) Scheduler.completeTimer(ctx, id);
             else Scheduler.completePlan(ctx, id);
             return;
         }
         if (Scheduler.ACTION_SNOOZE.equals(action)) {
             JSONObject r = Store.load(ctx);
-            if ("timer".equals(type)) {
+            if ("test".equals(type)) {
+                Scheduler.snoozeTest(ctx);
+            } else if ("timer".equals(type)) {
                 Scheduler.snoozeTimer(ctx, id, Store.timerSnooze(Store.findTimer(r, id)));
             } else {
                 Scheduler.snoozePlan(ctx, id, Store.planSnooze(Store.findPlan(r, id)));
@@ -30,7 +33,8 @@ public class ReminderReceiver extends BroadcastReceiver {
             return;
         }
         if (Scheduler.ACTION_SKIP.equals(action)) {
-            if ("timer".equals(type)) Scheduler.skipTimer(ctx, id);
+            if ("test".equals(type)) Scheduler.cancelTest(ctx);
+            else if ("timer".equals(type)) Scheduler.skipTimer(ctx, id);
             else Scheduler.skipPlan(ctx, id);
             return;
         }
@@ -40,7 +44,10 @@ public class ReminderReceiver extends BroadcastReceiver {
         JSONObject root = Store.load(ctx);
         String title;
         String body;
-        if ("timer".equals(type)) {
+        if ("test".equals(type)) {
+            title = "⏰ 测试提醒";
+            body = "这是青悠记的测试提醒，弹窗和通知都正常就说明提醒链路没问题。";
+        } else if ("timer".equals(type)) {
             JSONObject t = Store.findTimer(root, id);
             if (t == null || Store.isSkippedState(t)) return;
             title = "⏰ " + t.optString("title", "短时提醒");
