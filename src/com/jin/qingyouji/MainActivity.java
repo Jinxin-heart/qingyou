@@ -79,9 +79,9 @@ public class MainActivity extends Activity {
         TEAL = accent[0]; TEAL_DEEP = accent[1]; TEAL_BRIGHT = accent[2];
         ACCENT_A = accent[0]; ACCENT_B = accent[2];
         if (darkMode) {
-            BG = 0xFF0A1216; CARD = 0xFF16232A; INK = 0xFFF2FAF9;
-            MUTED = 0xFFA9C2C4; FAINT = 0xFF74969A;
-            SOFT = 0xFF143D44; SOFT2 = 0xFF1C2E36; LINE = 0xFF27424C;
+            BG = 0xFF0B151A; CARD = 0xFF18262F; INK = 0xFFF2FAF9;
+            MUTED = 0xFFB4CCCE; FAINT = 0xFF7E9EA2;
+            SOFT = 0xFF16414A; SOFT2 = 0xFF22363F; LINE = 0xFF2E4A56;
             TEAL = accent[2]; // bright cyan reads 青色 on dark
             AMBER = 0xFFF0A840; AMBER_SOFT = 0xFF3A2E1A;
             RED = 0xFFF0716B; RED_SOFT = 0xFF3D2321;
@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
         } else {
             BG = 0xFFF3FAF9; CARD = Color.WHITE; INK = 0xFF102A2C;
             MUTED = 0xFF5B7A7C; FAINT = 0xFF93B3B2;
-            SOFT = 0xFFD9F6F3; SOFT2 = 0xFFEDF8F6; LINE = 0xFFDCEEEB;
+            SOFT = 0xFFD9F6F3; SOFT2 = 0xFFE7F4F2; LINE = 0xFFD3E9E6;
             AMBER = 0xFFE08A1E; AMBER_SOFT = 0xFFFFF1DE;
             RED = 0xFFD9534A; RED_SOFT = 0xFFFDECEA;
             GREEN = 0xFF1FA97A; GREEN_SOFT = 0xFFE2F5EC;
@@ -121,6 +121,7 @@ public class MainActivity extends Activity {
     private String allCategory = "全部";
     private boolean allImportantFirst = false;
     private Calendar displayedMonth;
+    private int monthAnimDir = 0;
     private long selectedDay;
 
     @Override
@@ -391,6 +392,15 @@ public class MainActivity extends Activity {
         else if (currentTab == 4) renderAll(root);
         else renderSettings(root);
         lastRenderedTab = currentTab;
+        if (monthAnimDir != 0 && content.getChildCount() > 0) {
+            View card = content.getChildAt(0);
+            card.setAlpha(0.25f);
+            card.setTranslationX(monthAnimDir * dp(36));
+            card.animate().alpha(1f).translationX(0).setDuration(280)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                    .start();
+            monthAnimDir = 0;
+        }
         if (tabChanged || firstRender) {
             if (pageScroll != null) pageScroll.scrollTo(0, 0);
             animateContentIn();
@@ -1534,6 +1544,7 @@ public class MainActivity extends Activity {
         nav.addView(navArrow("‹", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 displayedMonth.add(Calendar.MONTH, -1);
+                monthAnimDir = -1;
                 render();
             }
         }));
@@ -1561,6 +1572,7 @@ public class MainActivity extends Activity {
         nav.addView(navArrow("›", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 displayedMonth.add(Calendar.MONTH, 1);
+                monthAnimDir = 1;
                 render();
             }
         }));
@@ -1704,12 +1716,14 @@ public class MainActivity extends Activity {
         calCard.onSwipeLeft = new Runnable() {
             @Override public void run() {
                 displayedMonth.add(Calendar.MONTH, 1);
+                monthAnimDir = 1;
                 render();
             }
         };
         calCard.onSwipeRight = new Runnable() {
             @Override public void run() {
                 displayedMonth.add(Calendar.MONTH, -1);
+                monthAnimDir = -1;
                 render();
             }
         };
@@ -1900,60 +1914,41 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    /** Fast year/month picker: 2000–2100 year grid + month grid. */
+    /** Fast year/month picker: paged year grid (12/page) + month grid. */
     private void showYearMonthPicker() {
         final Dialog dialog = bottomSheet();
         LinearLayout sheet = sheetLayout(dialog);
         sheet.addView(sheetTitle("选择年月"));
-        TextView sub = tv("先选年份，再点月份跳转", 13, MUTED, false);
-        sub.setPadding(dp(4), 0, dp(4), dp(12));
+        TextView sub = tv("选好年份，再点月份跳转", 12.5f, MUTED, false);
+        sub.setPadding(dp(4), 0, dp(4), dp(6));
         sheet.addView(sub);
 
         final int[] year = {displayedMonth.get(Calendar.YEAR)};
-        final TextView yearLabel = tv(year[0] + " 年", 20, INK, true);
-        yearLabel.setGravity(Gravity.CENTER);
-        yearLabel.setPadding(0, 0, 0, 0);
-        final List<TextView> yearChips = new ArrayList<>();
         final List<TextView> monthChips = new ArrayList<>();
         final Runnable[] refreshRef = new Runnable[1];
 
-        LinearLayout yearHead = new LinearLayout(this);
-        yearHead.setOrientation(LinearLayout.HORIZONTAL);
-        yearHead.setGravity(Gravity.CENTER_VERTICAL);
-        yearHead.addView(navArrow("‹", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (year[0] > 2000) year[0]--;
-                refreshRef[0].run();
-            }
-        }));
-        yearHead.addView(yearLabel, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        yearHead.addView(navArrow("›", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (year[0] < 2100) year[0]++;
-                refreshRef[0].run();
-            }
-        }));
-        sheet.addView(yearHead);
-        sheet.addView(pickerSectionLabel("年份 · 2000–2100"));
-        sheet.addView(yearGrid(year[0], new YearPickCallback() {
+        final YearPager pager = new YearPager(year[0], new YearPickCallback() {
             @Override public void onYear(int y) {
                 year[0] = y;
                 refreshRef[0].run();
             }
-        }, yearChips));
+        });
+        sheet.addView(pager.root);
         sheet.addView(pickerSectionLabel("月份"));
         for (int r = 0; r < 3; r++) {
             LinearLayout row = chipRow();
             for (int c = 0; c < 4; c++) {
                 final int month = r * 4 + c;
                 TextView chip = selectChip((month + 1) + "月", false);
-                chip.setPadding(dp(4), dp(13), dp(4), dp(13));
+                chip.setPadding(dp(4), dp(9), dp(4), dp(9));
                 chip.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
+                        int oldY = displayedMonth.get(Calendar.YEAR);
+                        int oldM = displayedMonth.get(Calendar.MONTH);
                         displayedMonth.set(Calendar.YEAR, year[0]);
                         displayedMonth.set(Calendar.MONTH, month);
                         displayedMonth.set(Calendar.DAY_OF_MONTH, 1);
+                        monthAnimDir = (year[0] * 12 + month) >= (oldY * 12 + oldM) ? 1 : -1;
                         dialog.dismiss();
                         render();
                     }
@@ -1965,8 +1960,6 @@ public class MainActivity extends Activity {
         }
         refreshRef[0] = new Runnable() {
             @Override public void run() {
-                yearLabel.setText(year[0] + " 年");
-                styleYearChips(yearChips, year[0]);
                 for (int i = 0; i < monthChips.size(); i++) {
                     styleSelectChip(monthChips.get(i),
                             year[0] == displayedMonth.get(Calendar.YEAR)
@@ -2645,6 +2638,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v1.6", "年月选择改分页式，打开即见当前年；全站点击切换动画；深色配色与间距再打磨。"},
                 {"v1.5", "年份选择居中当前年、分区更清晰；卡片按钮等高单行；页面切换与卡片入场动画；深色配色更干净。"},
                 {"v1.4", "修复底栏中间按钮被遮挡；青色更明亮；新图标（叶+对勾，无字）；设置新增测试提醒与提醒健康检查；删除可撤销。"},
                 {"v1.3", "日期/时间改现代底部面板，年份 2000–2100；新建默认 5 分钟后；重复预设+自定义；点击反馈。"},
@@ -4107,72 +4101,158 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    /** Scrollable year grid 2000–2100 (4 columns), selected year centered. */
-    private ScrollView yearGrid(final int selectedYear, final YearPickCallback callback,
-                                final List<TextView> outChips) {
-        final ScrollView scroll = new ScrollView(this);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setNestedScrollingEnabled(true);
-        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        final List<View> rows = new ArrayList<>();
-        for (int start = 2000; start <= 2100; start += 4) {
-            LinearLayout row = chipRow();
-            for (int y = start; y < start + 4 && y <= 2100; y++) {
-                final int year = y;
-                TextView chip = selectChip(String.valueOf(y), y == selectedYear);
-                chip.setPadding(dp(4), dp(11), dp(4), dp(11));
-                chip.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        callback.onYear(year);
-                        centerYearScroll(scroll, year, true);
-                    }
-                });
-                outChips.add(chip);
-                row.addView(chip, chipLp());
-            }
-            rows.add(row);
-            col.addView(row);
-        }
-        scroll.addView(col);
-        scroll.setTag(rows);
-        scroll.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(196)));
-        centerYearScroll(scroll, selectedYear, false);
-        return scroll;
-    }
+    /**
+     * Paged year picker: 12 years per page (4x3), the page containing the
+     * selected year is shown first — selected year is visible by construction,
+     * no scroll positioning. Arrows flip pages with a slide animation.
+     */
+    private class YearPager {
+        final LinearLayout root;
+        private final LinearLayout grid;
+        private final TextView title;
+        private final TextView range;
+        private final LinearLayout dots;
+        private final YearPickCallback callback;
+        private int selected;
+        private int pageStart;
 
-    /** Scroll so the given year row sits in the middle of the year viewport. */
-    @SuppressWarnings("unchecked")
-    private void centerYearScroll(final ScrollView scroll, final int year,
-                                  final boolean smooth) {
-        scroll.post(new Runnable() {
-            @Override public void run() {
-                Object tag = scroll.getTag();
-                if (!(tag instanceof List)) return;
-                List<View> rows = (List<View>) tag;
-                int rowIdx = Math.max(0, Math.min(rows.size() - 1, (year - 2000) / 4));
-                View row = rows.get(rowIdx);
-                int viewport = scroll.getHeight() > 0 ? scroll.getHeight() : dp(196);
-                int target = Math.max(0, row.getTop() - (viewport - row.getHeight()) / 2);
-                if (smooth) scroll.smoothScrollTo(0, target);
-                else scroll.scrollTo(0, target);
+        YearPager(int initialYear, YearPickCallback callback) {
+            this.callback = callback;
+            this.selected = Math.max(2000, Math.min(2100, initialYear));
+            this.pageStart = pageOf(selected);
+            root = new LinearLayout(MainActivity.this);
+            root.setOrientation(LinearLayout.VERTICAL);
+
+            LinearLayout head = new LinearLayout(MainActivity.this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setPadding(0, dp(4), 0, dp(2));
+            head.addView(navArrow("\u2039", new View.OnClickListener() {
+                @Override public void onClick(View v) { flip(-1); }
+            }));
+            LinearLayout center = new LinearLayout(MainActivity.this);
+            center.setOrientation(LinearLayout.VERTICAL);
+            center.setGravity(Gravity.CENTER);
+            title = tv(selected + " 年", 19, INK, true);
+            title.setGravity(Gravity.CENTER);
+            title.setPadding(0, 0, 0, 0);
+            range = tv("", 11.5f, FAINT, false);
+            range.setGravity(Gravity.CENTER);
+            range.setPadding(0, dp(1), 0, 0);
+            center.addView(title);
+            center.addView(range);
+            head.addView(center, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            head.addView(navArrow("\u203a", new View.OnClickListener() {
+                @Override public void onClick(View v) { flip(1); }
+            }));
+            root.addView(head);
+
+            grid = new LinearLayout(MainActivity.this);
+            grid.setOrientation(LinearLayout.VERTICAL);
+            root.addView(grid);
+
+            dots = new LinearLayout(MainActivity.this);
+            dots.setOrientation(LinearLayout.HORIZONTAL);
+            dots.setGravity(Gravity.CENTER);
+            dots.setPadding(0, dp(8), 0, dp(2));
+            root.addView(dots);
+            rebuild(0);
+        }
+
+        private int pageOf(int year) {
+            return 2000 + ((year - 2000) / 12) * 12;
+        }
+
+        /** External sync (no callback). Flips page if needed. */
+        void setYear(int year) {
+            year = Math.max(2000, Math.min(2100, year));
+            if (year == selected && pageOf(year) == pageStart) return;
+            int dir = year > selected ? 1 : -1;
+            selected = year;
+            if (pageOf(year) != pageStart) {
+                pageStart = pageOf(year);
+                rebuild(dir);
+            } else {
+                rebuild(0);
             }
-        });
+        }
+
+        private void flip(int dir) {
+            int next = pageStart + dir * 12;
+            if (next < 2000 || next > 2100) {
+                root.animate().translationX(dir * dp(6)).setDuration(70)
+                        .withEndAction(new Runnable() {
+                            @Override public void run() {
+                                root.animate().translationX(0).setDuration(120).start();
+                            }
+                        }).start();
+                return;
+            }
+            pageStart = next;
+            rebuild(dir);
+        }
+
+        private void rebuild(final int dir) {
+            title.setText(selected + " 年");
+            int pageEnd = Math.min(2100, pageStart + 11);
+            range.setText(pageStart + " – " + pageEnd);
+            grid.removeAllViews();
+            for (int r = 0; r < 3; r++) {
+                LinearLayout row = chipRow();
+                for (int c = 0; c < 4; c++) {
+                    final int y = pageStart + r * 4 + c;
+                    if (y > 2100) {
+                        row.addView(new View(MainActivity.this), chipLp());
+                        continue;
+                    }
+                    TextView chip = selectChip(String.valueOf(y), y == selected);
+                    chip.setPadding(dp(4), dp(9), dp(4), dp(9));
+                    chip.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            if (y != selected) {
+                                selected = y;
+                                rebuild(0);
+                                callback.onYear(y);
+                            }
+                        }
+                    });
+                    row.addView(chip, chipLp());
+                }
+                grid.addView(row);
+            }
+            dots.removeAllViews();
+            int pages = (2100 - 2000) / 12 + 1;
+            int cur = (pageStart - 2000) / 12;
+            for (int i = 0; i < pages; i++) {
+                View dot = new View(MainActivity.this);
+                GradientDrawable dd = new GradientDrawable();
+                dd.setShape(GradientDrawable.OVAL);
+                dd.setColor(i == cur ? TEAL : LINE);
+                dot.setBackground(dd);
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                        i == cur ? dp(16) : dp(6), dp(6));
+                if (i == cur) dd.setCornerRadius(dp(3));
+                dlp.setMargins(dp(3), 0, dp(3), 0);
+                dots.addView(dot, dlp);
+            }
+            if (dir != 0) {
+                grid.setAlpha(0.15f);
+                grid.setTranslationX(dir * dp(40));
+                grid.animate().alpha(1f).translationX(0).setDuration(260)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                        .start();
+                title.setAlpha(0.3f);
+                title.animate().alpha(1f).setDuration(220).start();
+            }
+        }
     }
 
     private TextView pickerSectionLabel(String text) {
         TextView t = tv(text, 12.5f, FAINT, true);
-        t.setPadding(dp(6), dp(14), dp(4), dp(6));
+        t.setPadding(dp(6), dp(12), dp(4), dp(4));
         t.setLetterSpacing(0.08f);
         return t;
-    }
-
-    private void styleYearChips(List<TextView> chips, int selectedYear) {
-        for (int i = 0; i < chips.size(); i++) {
-            styleSelectChip(chips.get(i), 2000 + i == selectedYear);
-        }
     }
 
     private String relativeDayLabel(long dayStart) {
@@ -4238,6 +4318,7 @@ public class MainActivity extends Activity {
         nav.addView(navArrow("‹", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 shownMonth.add(Calendar.MONTH, -1);
+                gridWrap.setTag(-1);
                 refreshRef[0].run();
             }
         }));
@@ -4248,35 +4329,40 @@ public class MainActivity extends Activity {
         nav.addView(navArrow("›", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 shownMonth.add(Calendar.MONTH, 1);
+                gridWrap.setTag(1);
                 refreshRef[0].run();
             }
         }));
         sheet.addView(nav);
 
-        final ScrollView[] yearScrollRef = new ScrollView[1];
+        final YearPager[] pagerRef = new YearPager[1];
         monthTitleWrap.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 yearPanelOpen[0] = !yearPanelOpen[0];
-                yearPanel.setVisibility(yearPanelOpen[0] ? View.VISIBLE : View.GONE);
-                gridWrap.setVisibility(yearPanelOpen[0] ? View.GONE : View.VISIBLE);
-                if (yearPanelOpen[0] && yearScrollRef[0] != null) {
-                    centerYearScroll(yearScrollRef[0],
-                            shownMonth.get(Calendar.YEAR), false);
+                View show = yearPanelOpen[0] ? yearPanel : gridWrap;
+                View hide = yearPanelOpen[0] ? gridWrap : yearPanel;
+                hide.setVisibility(View.GONE);
+                show.setVisibility(View.VISIBLE);
+                show.setAlpha(0f);
+                show.setTranslationY(dp(10));
+                show.animate().alpha(1f).translationY(0).setDuration(240)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                        .start();
+                if (yearPanelOpen[0] && pagerRef[0] != null) {
+                    pagerRef[0].setYear(shownMonth.get(Calendar.YEAR));
                 }
             }
         });
 
-        // year panel: year section, then month section (clearly separated)
-        final List<TextView> yearChips = new ArrayList<>();
-        yearPanel.addView(pickerSectionLabel("年份"));
-        yearScrollRef[0] = yearGrid(shownMonth.get(Calendar.YEAR),
+        // year panel: paged year picker, then month section
+        pagerRef[0] = new YearPager(shownMonth.get(Calendar.YEAR),
                 new YearPickCallback() {
                     @Override public void onYear(int year) {
                         shownMonth.set(Calendar.YEAR, year);
                         refreshRef[0].run();
                     }
-                }, yearChips);
-        yearPanel.addView(yearScrollRef[0]);
+                });
+        yearPanel.addView(pagerRef[0].root);
         yearPanel.addView(pickerSectionLabel("月份"));
         final List<TextView> monthChips = new ArrayList<>();
         for (int r = 0; r < 3; r++) {
@@ -4284,13 +4370,18 @@ public class MainActivity extends Activity {
             for (int c = 0; c < 4; c++) {
                 final int month = r * 4 + c;
                 TextView chip = selectChip((month + 1) + "月", false);
-                chip.setPadding(dp(4), dp(11), dp(4), dp(11));
+                chip.setPadding(dp(4), dp(9), dp(4), dp(9));
                 chip.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         shownMonth.set(Calendar.MONTH, month);
                         yearPanelOpen[0] = false;
                         yearPanel.setVisibility(View.GONE);
                         gridWrap.setVisibility(View.VISIBLE);
+                        gridWrap.setAlpha(0f);
+                        gridWrap.setTranslationY(dp(10));
+                        gridWrap.animate().alpha(1f).translationY(0).setDuration(240)
+                                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                                .start();
                         refreshRef[0].run();
                     }
                 });
@@ -4305,12 +4396,14 @@ public class MainActivity extends Activity {
         gridWrap.onSwipeLeft = new Runnable() {
             @Override public void run() {
                 shownMonth.add(Calendar.MONTH, 1);
+                gridWrap.setTag(1);
                 refreshRef[0].run();
             }
         };
         gridWrap.onSwipeRight = new Runnable() {
             @Override public void run() {
                 shownMonth.add(Calendar.MONTH, -1);
+                gridWrap.setTag(-1);
                 refreshRef[0].run();
             }
         };
@@ -4349,7 +4442,7 @@ public class MainActivity extends Activity {
                     styleSelectChip(quickChips.get(i),
                             Store.startOfDay(c.getTimeInMillis()) == selDay[0]);
                 }
-                styleYearChips(yearChips, shownMonth.get(Calendar.YEAR));
+                if (pagerRef[0] != null) pagerRef[0].setYear(shownMonth.get(Calendar.YEAR));
                 for (int i = 0; i < monthChips.size(); i++) {
                     styleSelectChip(monthChips.get(i),
                             i == shownMonth.get(Calendar.MONTH));
@@ -4431,6 +4524,15 @@ public class MainActivity extends Activity {
                         row.addView(cellWrap, new LinearLayout.LayoutParams(0, dp(48), 1f));
                     }
                     gridWrap.addView(row);
+                }
+                Object dirTag = gridWrap.getTag();
+                if (dirTag instanceof Integer && (Integer) dirTag != 0) {
+                    gridWrap.setTag(0);
+                    gridWrap.setAlpha(0.2f);
+                    gridWrap.setTranslationX((Integer) dirTag * dp(32));
+                    gridWrap.animate().alpha(1f).translationX(0).setDuration(260)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                            .start();
                 }
             }
         };
@@ -5035,7 +5137,7 @@ public class MainActivity extends Activity {
     private LinearLayout sheetLayout(Dialog dialog) {
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setPadding(dp(22), dp(12), dp(22), dp(26));
+        sheet.setPadding(dp(20), dp(10), dp(20), dp(22));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(CARD);
         bg.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
@@ -5045,7 +5147,7 @@ public class MainActivity extends Activity {
         handle.setBackground(rounded(LINE, dp(3), 0));
         LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(40), dp(5));
         handleLp.gravity = Gravity.CENTER_HORIZONTAL;
-        handleLp.setMargins(0, 0, 0, dp(14));
+        handleLp.setMargins(0, 0, 0, dp(10));
         handle.setLayoutParams(handleLp);
         sheet.addView(handle);
         return sheet;
@@ -5301,7 +5403,7 @@ public class MainActivity extends Activity {
         TextView chip = tv(text, 14, INK, false);
         chip.setGravity(Gravity.CENTER);
         chip.setSingleLine(true);
-        chip.setPadding(dp(6), dp(11), dp(6), dp(11));
+        chip.setPadding(dp(6), dp(10), dp(6), dp(10));
         styleSelectChip(chip, selected);
         feedback(chip);
         return chip;
@@ -5311,18 +5413,18 @@ public class MainActivity extends Activity {
         Object prev = chip.getTag();
         chip.setTag(selected);
         if (selected && prev != null && !Boolean.TRUE.equals(prev)) {
-            chip.setScaleX(0.94f); chip.setScaleY(0.94f);
-            chip.animate().scaleX(1f).scaleY(1f).setDuration(200)
+            chip.setScaleX(0.9f); chip.setScaleY(0.9f);
+            chip.animate().scaleX(1f).scaleY(1f).setDuration(220)
                     .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
                     .start();
         }
         if (selected) {
-            chip.setBackground(ripple(gradient(ACCENT_A, ACCENT_B, dp(16)), 0x33FFFFFF));
+            chip.setBackground(ripple(gradient(ACCENT_A, ACCENT_B, dp(14)), 0x33FFFFFF));
             chip.setTextColor(Color.WHITE);
             chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             chip.setElevation(dp(3));
         } else {
-            chip.setBackground(ripple(rounded(SOFT2, dp(16), 0), accentAlpha(0x1A)));
+            chip.setBackground(ripple(rounded(SOFT2, dp(14), LINE), accentAlpha(0x1A)));
             chip.setTextColor(INK);
             chip.setTypeface(Typeface.DEFAULT);
             chip.setElevation(0);
