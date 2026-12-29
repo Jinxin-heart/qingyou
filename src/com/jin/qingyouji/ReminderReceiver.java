@@ -1,0 +1,78 @@
+package com.jin.qingyouji;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+import org.json.JSONObject;
+
+public class ReminderReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        String action = intent.getAction();
+        String type = intent.getStringExtra(Scheduler.EXTRA_TYPE);
+        String id = intent.getStringExtra(Scheduler.EXTRA_ID);
+        String kind = intent.getStringExtra(Scheduler.EXTRA_KIND);
+        if (type == null || id == null) return;
+
+        if (Scheduler.ACTION_COMPLETE.equals(action)) {
+            if ("timer".equals(type)) Scheduler.completeTimer(ctx, id);
+            else Scheduler.completePlan(ctx, id);
+            return;
+        }
+        if (Scheduler.ACTION_SNOOZE.equals(action)) {
+            JSONObject r = Store.load(ctx);
+            if ("timer".equals(type)) {
+                Scheduler.snoozeTimer(ctx, id, Store.timerSnooze(Store.findTimer(r, id)));
+            } else {
+                Scheduler.snoozePlan(ctx, id, Store.planSnooze(Store.findPlan(r, id)));
+            }
+            return;
+        }
+        if (Scheduler.ACTION_SKIP.equals(action)) {
+            if ("timer".equals(type)) Scheduler.skipTimer(ctx, id);
+            else Scheduler.skipPlan(ctx, id);
+            return;
+        }
+        if (!Scheduler.ACTION_FIRE.equals(action)) return;
+        if (kind == null) kind = "timer".equals(type) ? "timer" : "main";
+
+        JSONObject root = Store.load(ctx);
+        String title;
+        String body;
+        if ("timer".equals(type)) {
+            JSONObject t = Store.findTimer(root, id);
+            if (t == null || Store.isSkippedState(t)) return;
+            title = "⏰ " + t.optString("title", "短时提醒");
+            body = "时间到了：" + t.optString("title", "短时提醒")
+                    + (t.optInt("intervalMinutes", 0) > 0
+                    ? "（每" + t.optInt("intervalMinutes") + "分钟重复）" : "");
+        } else {
+            JSONObject p = Store.findPlan(root, id);
+            if (p == null || Store.isSkippedState(p)) return;
+            if ("advance".equals(kind)) {
+                title = "提前提醒：" + p.optString("title");
+                body = Store.fmtDateTime(p.optLong("due")) + " · "
+                        + p.optString("category", "其他") + " · " + Store.repeatLabel(p)
+                        + (p.optString("note").isEmpty() ? "" : "\n" + p.optString("note"));
+            } else {
+                title = "⏰ " + p.optString("title");
+                body = Store.fmtDateTime(p.optLong("due")) + " · "
+                        + p.optString("category", "其他") + " · " + Store.repeatLabel(p)
+                        + (p.optString("note").isEmpty() ? "" : "\n" + p.optString("note"));
+            }
+        }
+
+        Scheduler.showNotification(ctx, type, id, kind, title, body);
+
+        if (!"advance".equals(kind) && Store.popupOn(Store.settings(ctx))) {
+            // Try to show the popup directly; if background-start is blocked,
+            // the full-screen-intent notification above is the fallback.
+            try {
+                ctx.startActivity(Scheduler.popupIntent(ctx, type, id, kind));
+            } catch (Exception ignored) {
+            }
+        }
+        WidgetProvider.updateAll(ctx);
+    }
+}
