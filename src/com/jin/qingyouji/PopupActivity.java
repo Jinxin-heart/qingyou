@@ -94,7 +94,7 @@ public class PopupActivity extends Activity {
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setPadding(dp(26), dp(30), dp(26), dp(24));
         GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(dark ? 0xFF142A2D : Color.WHITE);
+        cardBg.setColor(dark ? 0xFF16232A : Color.WHITE);
         cardBg.setCornerRadius(dp(30));
         card.setBackground(cardBg);
         card.setElevation(dp(12));
@@ -196,6 +196,19 @@ public class PopupActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
 
         setContentView(rootLayout);
+        card.setAlpha(0f);
+        card.setScaleX(0.92f);
+        card.setScaleY(0.92f);
+        card.setTranslationY(dp(24));
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0)
+                .setDuration(340)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                .start();
+        bellWrap.setScaleX(0.6f);
+        bellWrap.setScaleY(0.6f);
+        bellWrap.animate().scaleX(1f).scaleY(1f).setDuration(420).setStartDelay(90)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.6f))
+                .start();
         if (Store.vibrateOn(settings)) vibrate();
     }
 
@@ -208,6 +221,7 @@ public class PopupActivity extends Activity {
     private TextView makeButton(String text, boolean primary, View.OnClickListener listener) {
         TextView b = new TextView(this);
         b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
         b.setText(text);
         b.setTextSize(16.5f);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -219,7 +233,7 @@ public class PopupActivity extends Activity {
             b.setElevation(dp(4));
         } else {
             d = new GradientDrawable();
-            d.setColor(dark ? 0xFF263336 : 0xFFEFF7F5);
+            d.setColor(dark ? 0xFF1C2E36 : 0xFFEFF7F5);
             b.setTextColor(dark ? 0xFFBFE3DE : accent[1]);
         }
         d.setCornerRadius(dp(28));

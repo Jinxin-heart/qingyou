@@ -55,7 +55,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 青悠记 v1.4 — modern UI, custom date/time wheel pickers, press feedback.
+ * 青悠记 v1.5 — modern UI, custom date/time wheel pickers, press feedback.
  * Soft teal-tinted background, white rounded cards, floating pill bottom nav
  * with a raised circular 今日 button in the center (default page).
  * All data/scheduling logic lives in Store/Scheduler and is unchanged from v1.0.
@@ -79,17 +79,17 @@ public class MainActivity extends Activity {
         TEAL = accent[0]; TEAL_DEEP = accent[1]; TEAL_BRIGHT = accent[2];
         ACCENT_A = accent[0]; ACCENT_B = accent[2];
         if (darkMode) {
-            BG = 0xFF0B1B1D; CARD = 0xFF142A2D; INK = 0xFFEFFCFA;
-            MUTED = 0xFFA8C8C4; FAINT = 0xFF7FA8A3;
-            SOFT = 0xFF17444A; SOFT2 = 0xFF12353A; LINE = 0xFF1F4A50;
+            BG = 0xFF0A1216; CARD = 0xFF16232A; INK = 0xFFF2FAF9;
+            MUTED = 0xFFA9C2C4; FAINT = 0xFF74969A;
+            SOFT = 0xFF143D44; SOFT2 = 0xFF1C2E36; LINE = 0xFF27424C;
             TEAL = accent[2]; // bright cyan reads 青色 on dark
             AMBER = 0xFFF0A840; AMBER_SOFT = 0xFF3A2E1A;
             RED = 0xFFF0716B; RED_SOFT = 0xFF3D2321;
             GREEN = 0xFF2FBF8F; GREEN_SOFT = 0xFF1C332A;
         } else {
-            BG = 0xFFF0FAF9; CARD = Color.WHITE; INK = 0xFF14302E;
-            MUTED = 0xFF5F7F7B; FAINT = 0xFF8FB5B0;
-            SOFT = 0xFFD7F5F2; SOFT2 = 0xFFE9FBF8; LINE = 0xFFCFEFEC;
+            BG = 0xFFF3FAF9; CARD = Color.WHITE; INK = 0xFF102A2C;
+            MUTED = 0xFF5B7A7C; FAINT = 0xFF93B3B2;
+            SOFT = 0xFFD9F6F3; SOFT2 = 0xFFEDF8F6; LINE = 0xFFDCEEEB;
             AMBER = 0xFFE08A1E; AMBER_SOFT = 0xFFFFF1DE;
             RED = 0xFFD9534A; RED_SOFT = 0xFFFDECEA;
             GREEN = 0xFF1FA97A; GREEN_SOFT = 0xFFE2F5EC;
@@ -103,6 +103,9 @@ public class MainActivity extends Activity {
     private static final int REQ_NOTIF = 1003;
 
     private LinearLayout content;
+    private ScrollView pageScroll;
+    private int lastRenderedTab = -1;
+    private boolean firstRender = true;
     private TextView headerDate;
     private final LinearLayout[] tabViews = new LinearLayout[5];
     private final ImageView[] tabIcons = new ImageView[5];
@@ -143,6 +146,7 @@ public class MainActivity extends Activity {
         root.addView(buildHeader());
 
         ScrollView scroll = new ScrollView(this);
+        pageScroll = scroll;
         scroll.setVerticalScrollBarEnabled(false);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -189,9 +193,9 @@ public class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(20), dp(18), dp(20), dp(10));
 
-        // logo mark: leaf+check icon (no text) on bright cyan gradient
+        // logo mark: heart+clock icon (no text) on solid cyan, same as launcher
         FrameLayout logo = new FrameLayout(this);
-        logo.setBackground(gradient(ACCENT_B, ACCENT_A, dp(13)));
+        logo.setBackground(rounded(0xFF119AA7, dp(13), 0));
         logo.setElevation(dp(4));
         ImageView logoImg = new ImageView(this);
         logoImg.setImageResource(R.drawable.ic_launcher_foreground);
@@ -224,7 +228,7 @@ public class MainActivity extends Activity {
         feedback(plus);
         plus.setContentDescription("查看全部规划");
         plus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { currentTab = 4; render(); }
+            @Override public void onClick(View v) { switchTab(4); }
         });
         header.addView(plus, new LinearLayout.LayoutParams(dp(44), dp(44)));
         return header;
@@ -287,7 +291,7 @@ public class MainActivity extends Activity {
 
             feedback(item);
             item.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { currentTab = idx; render(); }
+                @Override public void onClick(View v) { switchTab(idx); }
             });
             tabViews[idx] = item;
             tabIcons[idx] = iv;
@@ -332,7 +336,7 @@ public class MainActivity extends Activity {
         return wrap;
     }
 
-    private void refreshNav() {
+    private void refreshNav(boolean animate) {
         for (int i = 0; i < 4; i++) {
             if (tabViews[i] == null) continue;
             boolean active = i == currentTab;
@@ -340,6 +344,17 @@ public class MainActivity extends Activity {
             tabLabels[i].setTextColor(active ? TEAL : FAINT);
             tabLabels[i].setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             tabPills[i].setBackground(active ? rounded(SOFT, dp(15), 0) : null);
+            if (animate && active) {
+                tabPills[i].setScaleX(0.7f);
+                tabPills[i].setAlpha(0.3f);
+                tabPills[i].animate().scaleX(1f).alpha(1f).setDuration(260)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
+                        .start();
+                tabIcons[i].setTranslationY(dp(2));
+                tabIcons[i].animate().translationY(0).setDuration(260)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
+                        .start();
+            }
         }
         // center + button is always the teal gradient create action
         centerCircle.setBackground(ripple(
@@ -354,10 +369,20 @@ public class MainActivity extends Activity {
 
     // ---------- rendering dispatch ----------
 
+    private void switchTab(int tab) {
+        if (tab == currentTab && !firstRender) {
+            if (pageScroll != null) pageScroll.smoothScrollTo(0, 0);
+            return;
+        }
+        currentTab = tab;
+        render();
+    }
+
     private void render() {
         headerDate.setText(Store.fmtDate(System.currentTimeMillis()) + " · "
                 + Store.weekdayName(Store.dowMon1(Calendar.getInstance())));
-        refreshNav();
+        boolean tabChanged = currentTab != lastRenderedTab;
+        refreshNav(tabChanged);
         content.removeAllViews();
         JSONObject root = Store.load(this);
         if (currentTab == 0) renderToday(root);
@@ -365,6 +390,28 @@ public class MainActivity extends Activity {
         else if (currentTab == 2) renderTimers(root);
         else if (currentTab == 4) renderAll(root);
         else renderSettings(root);
+        lastRenderedTab = currentTab;
+        if (tabChanged || firstRender) {
+            if (pageScroll != null) pageScroll.scrollTo(0, 0);
+            animateContentIn();
+        }
+        firstRender = false;
+    }
+
+    /** Apple-style entrance: content fades in with a gentle rise, cards stagger. */
+    private void animateContentIn() {
+        int count = content.getChildCount();
+        for (int i = 0; i < count; i++) {
+            View child = content.getChildAt(i);
+            child.animate().cancel();
+            child.setAlpha(0f);
+            child.setTranslationY(dp(14));
+            child.animate().alpha(1f).translationY(0)
+                    .setDuration(300)
+                    .setStartDelay(Math.min(i * 28L, 168L))
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                    .start();
+        }
     }
 
     private String greeting() {
@@ -489,8 +536,17 @@ public class MainActivity extends Activity {
         if (progress > 0) {
             LinearLayout barRow = new LinearLayout(this);
             barRow.setOrientation(LinearLayout.HORIZONTAL);
-            View fillView = new View(this);
+            final View fillView = new View(this);
             fillView.setBackground(rounded(Color.WHITE, dp(4), 0));
+            fillView.post(new Runnable() {
+                @Override public void run() {
+                    fillView.setPivotX(0);
+                    fillView.setScaleX(0f);
+                    fillView.animate().scaleX(1f).setDuration(550)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                            .start();
+                }
+            });
             barRow.addView(fillView, new LinearLayout.LayoutParams(0, dp(8),
                     Math.max(progress, 0.04f)));
             View rest = new View(this);
@@ -532,7 +588,7 @@ public class MainActivity extends Activity {
         viewAll.setBackground(ripple(rounded(SOFT2, dp(14), 0), accentAlpha(0x14)));
         feedback(viewAll);
         viewAll.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { currentTab = 4; render(); }
+            @Override public void onClick(View v) { switchTab(4); }
         });
         focusHead.addView(viewAll);
         content.addView(focusHead);
@@ -674,7 +730,7 @@ public class MainActivity extends Activity {
         feedback(back);
         back.setContentDescription("返回今日");
         back.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { currentTab = 0; render(); }
+            @Override public void onClick(View v) { switchTab(0); }
         });
         head.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
         TextView title = tv("全部规划", 25, INK, true);
@@ -1005,7 +1061,7 @@ public class MainActivity extends Activity {
                     }));
             View gapS = new View(this);
             actions.addView(gapS, new LinearLayout.LayoutParams(dp(10), 1));
-            actions.addView(pillButton(R.drawable.ic_clock, "改回待做", false,
+            actions.addView(pillButton(0, "改回待做", false,
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             restorePlanPending(p);
@@ -1023,8 +1079,8 @@ public class MainActivity extends Activity {
                     }));
             View gap = new View(this);
             actions.addView(gap, new LinearLayout.LayoutParams(dp(10), 1));
-            actions.addView(pillButton(R.drawable.ic_snooze,
-                    "晚点做·" + Store.planSnooze(p) + "分", false,
+            actions.addView(pillButton(0,
+                    "晚点做", false,
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             Scheduler.snoozePlan(MainActivity.this, p.optString("id"),
@@ -1035,7 +1091,7 @@ public class MainActivity extends Activity {
                     }));
             View gap2 = new View(this);
             actions.addView(gap2, new LinearLayout.LayoutParams(dp(10), 1));
-            actions.addView(pillButton(R.drawable.ic_close,
+            actions.addView(pillButton(0,
                     due < Store.startOfDay(now) + 24L * 3600 * 1000 ? "今日不做" : "跳过这次", false,
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
@@ -1147,7 +1203,7 @@ public class MainActivity extends Activity {
                     }));
             View gapS = new View(this);
             actions.addView(gapS, new LinearLayout.LayoutParams(dp(10), 1));
-            actions.addView(pillButton(R.drawable.ic_clock, "改回待做", false,
+            actions.addView(pillButton(0, "改回待做", false,
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             restoreTimerPending(t);
@@ -1165,8 +1221,8 @@ public class MainActivity extends Activity {
                     }));
             View gap = new View(this);
             actions.addView(gap, new LinearLayout.LayoutParams(dp(10), 1));
-            actions.addView(pillButton(R.drawable.ic_snooze,
-                    "晚点做·" + Store.timerSnooze(t) + "分", false,
+            actions.addView(pillButton(0,
+                    "晚点做", false,
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             Scheduler.snoozeTimer(MainActivity.this, t.optString("id"),
@@ -1177,7 +1233,7 @@ public class MainActivity extends Activity {
                     }));
             View gap2 = new View(this);
             actions.addView(gap2, new LinearLayout.LayoutParams(dp(10), 1));
-            actions.addView(pillButton(R.drawable.ic_close, "今日不做", false,
+            actions.addView(pillButton(0, "今日不做", false,
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             Scheduler.skipTimer(MainActivity.this, t.optString("id"));
@@ -1849,7 +1905,7 @@ public class MainActivity extends Activity {
         final Dialog dialog = bottomSheet();
         LinearLayout sheet = sheetLayout(dialog);
         sheet.addView(sheetTitle("选择年月"));
-        TextView sub = tv("年份可滚动选择 2000–2100，点月份直接跳转", 13, MUTED, false);
+        TextView sub = tv("先选年份，再点月份跳转", 13, MUTED, false);
         sub.setPadding(dp(4), 0, dp(4), dp(12));
         sheet.addView(sub);
 
@@ -1879,13 +1935,14 @@ public class MainActivity extends Activity {
             }
         }));
         sheet.addView(yearHead);
+        sheet.addView(pickerSectionLabel("年份 · 2000–2100"));
         sheet.addView(yearGrid(year[0], new YearPickCallback() {
             @Override public void onYear(int y) {
                 year[0] = y;
                 refreshRef[0].run();
             }
         }, yearChips));
-
+        sheet.addView(pickerSectionLabel("月份"));
         for (int r = 0; r < 3; r++) {
             LinearLayout row = chipRow();
             for (int c = 0; c < 4; c++) {
@@ -2263,11 +2320,11 @@ public class MainActivity extends Activity {
         LinearLayout data = groupCard();
         long dataKb = Math.max(1, root.toString().length() / 1024);
         long lastBackup = settings.optLong("lastBackupAt", 0);
-        data.addView(valueRow(R.drawable.ic_shield, 0xFF1FA97A, "本地数据 · 不联网",
+        data.addView(setRowBase(R.drawable.ic_shield, 0xFF1FA97A, "本地数据 · 不联网",
                 Store.plans(root).length() + " 条规划 · "
                         + Store.history(root).length() + " 条历史 · 约 " + dataKb + " KB"
                         + (lastBackup > 0 ? " · 上次备份 " + Store.fmtDateTime(lastBackup)
-                        : " · 还没备份过"), null));
+                        : " · 还没备份过")));
         data.addView(rowDivider());
         data.addView(valueRow(R.drawable.ic_backup, TEAL, "导出备份",
                 "JSON 文件", new View.OnClickListener() {
@@ -2294,7 +2351,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 1.4", null));
+                "版本 1.5", null));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_info, 0xFF6E8380, "使用说明",
                 "", new View.OnClickListener() {
@@ -2302,7 +2359,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v1.4", new View.OnClickListener() {
+                "v1.5", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -2310,7 +2367,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 无网络权限", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v1.4 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v1.5 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, 0);
         content.addView(version);
@@ -2343,9 +2400,14 @@ public class MainActivity extends Activity {
         texts.setPadding(dp(13), 0, 0, 0);
         TextView t = tv(title, 15.5f, INK, false);
         t.setPadding(0, 0, 0, 0);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(t);
         if (sub != null && !sub.isEmpty()) {
             TextView s2 = tv(sub, 12.5f, MUTED, false);
+            s2.setMaxLines(2);
+            s2.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            s2.setLineSpacing(dp(2), 1f);
             s2.setPadding(0, dp(2), 0, 0);
             texts.addView(s2);
         }
@@ -2369,23 +2431,27 @@ public class MainActivity extends Activity {
         final Runnable style = new Runnable() {
             @Override public void run() {
                 GradientDrawable trackBg = new GradientDrawable();
-                trackBg.setColor(state[0] ? TEAL_BRIGHT : (darkMode ? 0xFF3A4A4D : 0xFFD5E2DF));
+                trackBg.setColor(state[0] ? TEAL_BRIGHT : (darkMode ? 0xFF33444B : 0xFFD5E2DF));
                 trackBg.setCornerRadius(dp(16));
                 track.setBackground(trackBg);
-                FrameLayout.LayoutParams knobLp =
-                        (FrameLayout.LayoutParams) knob.getLayoutParams();
-                knobLp.gravity = Gravity.CENTER_VERTICAL
-                        | (state[0] ? Gravity.END : Gravity.START);
-                knobLp.setMargins(dp(3), 0, dp(3), 0);
-                knob.setLayoutParams(knobLp);
             }
         };
         style.run();
+        knob.setTranslationX(state[0] ? dp(20) : 0);
+        FrameLayout.LayoutParams knobLp0 =
+                (FrameLayout.LayoutParams) knob.getLayoutParams();
+        knobLp0.gravity = Gravity.CENTER_VERTICAL | Gravity.START;
+        knobLp0.setMargins(dp(3), 0, 0, 0);
+        knob.setLayoutParams(knobLp0);
         feedback(track);
         track.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 state[0] = !state[0];
                 style.run();
+                knob.animate().translationX(state[0] ? dp(20) : 0)
+                        .setDuration(220)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
+                        .start();
                 callback.onChoice(state[0] ? 1 : 0);
             }
         });
@@ -2398,7 +2464,12 @@ public class MainActivity extends Activity {
         LinearLayout row = setRowBase(iconRes, iconColor, title, null);
         if (value != null && !value.isEmpty()) {
             TextView v = tv(value, 14, MUTED, false);
-            v.setPadding(0, 0, 0, 0);
+            v.setPadding(dp(10), 0, 0, 0);
+            v.setSingleLine(true);
+            v.setMaxLines(1);
+            v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            v.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            v.setMaxWidth(dp(168));
             row.addView(v);
         }
         if (listener != null) {
@@ -2548,8 +2619,7 @@ public class MainActivity extends Activity {
         TextView dt = tv("清除", 15, Color.WHITE, true);
         dt.setPadding(0, 0, 0, 0);
         del.addView(dt);
-        del.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        del.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1f));
         del.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 JSONObject r = Store.load(MainActivity.this);
@@ -2575,6 +2645,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v1.5", "年份选择居中当前年、分区更清晰；卡片按钮等高单行；页面切换与卡片入场动画；深色配色更干净。"},
                 {"v1.4", "修复底栏中间按钮被遮挡；青色更明亮；新图标（叶+对勾，无字）；设置新增测试提醒与提醒健康检查；删除可撤销。"},
                 {"v1.3", "日期/时间改现代底部面板，年份 2000–2100；新建默认 5 分钟后；重复预设+自定义；点击反馈。"},
                 {"v1.2", "今日 5 条规则；日历快速年月切换；弹窗做/晚点做/今日不做，状态可改；设置扩充。"},
@@ -3055,8 +3126,7 @@ public class MainActivity extends Activity {
         TextView dt = tv("删除", 15, Color.WHITE, true);
         dt.setPadding(0, 0, 0, 0);
         del.addView(dt);
-        del.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        del.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1f));
         del.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 JSONObject root = Store.load(MainActivity.this);
@@ -4037,41 +4107,66 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    /** Scrollable year grid 2000–2100 (4 columns), selected year highlighted. */
+    /** Scrollable year grid 2000–2100 (4 columns), selected year centered. */
     private ScrollView yearGrid(final int selectedYear, final YearPickCallback callback,
                                 final List<TextView> outChips) {
-        ScrollView scroll = new ScrollView(this);
+        final ScrollView scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setNestedScrollingEnabled(true);
+        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
+        final List<View> rows = new ArrayList<>();
         for (int start = 2000; start <= 2100; start += 4) {
             LinearLayout row = chipRow();
             for (int y = start; y < start + 4 && y <= 2100; y++) {
                 final int year = y;
                 TextView chip = selectChip(String.valueOf(y), y == selectedYear);
-                chip.setPadding(dp(4), dp(10), dp(4), dp(10));
+                chip.setPadding(dp(4), dp(11), dp(4), dp(11));
                 chip.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { callback.onYear(year); }
+                    @Override public void onClick(View v) {
+                        callback.onYear(year);
+                        centerYearScroll(scroll, year, true);
+                    }
                 });
                 outChips.add(chip);
                 row.addView(chip, chipLp());
             }
+            rows.add(row);
             col.addView(row);
         }
         scroll.addView(col);
+        scroll.setTag(rows);
         scroll.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(168)));
-        final ScrollView ref = scroll;
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(196)));
+        centerYearScroll(scroll, selectedYear, false);
+        return scroll;
+    }
+
+    /** Scroll so the given year row sits in the middle of the year viewport. */
+    @SuppressWarnings("unchecked")
+    private void centerYearScroll(final ScrollView scroll, final int year,
+                                  final boolean smooth) {
         scroll.post(new Runnable() {
             @Override public void run() {
-                int idx = selectedYear - 2000;
-                if (idx >= 0 && idx < outChips.size()) {
-                    ref.scrollTo(0, Math.max(0, outChips.get(idx).getTop() - dp(56)));
-                }
+                Object tag = scroll.getTag();
+                if (!(tag instanceof List)) return;
+                List<View> rows = (List<View>) tag;
+                int rowIdx = Math.max(0, Math.min(rows.size() - 1, (year - 2000) / 4));
+                View row = rows.get(rowIdx);
+                int viewport = scroll.getHeight() > 0 ? scroll.getHeight() : dp(196);
+                int target = Math.max(0, row.getTop() - (viewport - row.getHeight()) / 2);
+                if (smooth) scroll.smoothScrollTo(0, target);
+                else scroll.scrollTo(0, target);
             }
         });
-        return scroll;
+    }
+
+    private TextView pickerSectionLabel(String text) {
+        TextView t = tv(text, 12.5f, FAINT, true);
+        t.setPadding(dp(6), dp(14), dp(4), dp(6));
+        t.setLetterSpacing(0.08f);
+        return t;
     }
 
     private void styleYearChips(List<TextView> chips, int selectedYear) {
@@ -4158,23 +4253,31 @@ public class MainActivity extends Activity {
         }));
         sheet.addView(nav);
 
+        final ScrollView[] yearScrollRef = new ScrollView[1];
         monthTitleWrap.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 yearPanelOpen[0] = !yearPanelOpen[0];
                 yearPanel.setVisibility(yearPanelOpen[0] ? View.VISIBLE : View.GONE);
                 gridWrap.setVisibility(yearPanelOpen[0] ? View.GONE : View.VISIBLE);
+                if (yearPanelOpen[0] && yearScrollRef[0] != null) {
+                    centerYearScroll(yearScrollRef[0],
+                            shownMonth.get(Calendar.YEAR), false);
+                }
             }
         });
 
-        // year panel: wide year grid + month grid
+        // year panel: year section, then month section (clearly separated)
         final List<TextView> yearChips = new ArrayList<>();
-        yearPanel.addView(yearGrid(shownMonth.get(Calendar.YEAR),
+        yearPanel.addView(pickerSectionLabel("年份"));
+        yearScrollRef[0] = yearGrid(shownMonth.get(Calendar.YEAR),
                 new YearPickCallback() {
                     @Override public void onYear(int year) {
                         shownMonth.set(Calendar.YEAR, year);
                         refreshRef[0].run();
                     }
-                }, yearChips));
+                }, yearChips);
+        yearPanel.addView(yearScrollRef[0]);
+        yearPanel.addView(pickerSectionLabel("月份"));
         final List<TextView> monthChips = new ArrayList<>();
         for (int r = 0; r < 3; r++) {
             LinearLayout row = chipRow();
@@ -4960,12 +5063,15 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0.45f);
+            window.setWindowAnimations(0);
         }
         dialog.show();
-        sheet.setTranslationY(dp(56));
-        sheet.setAlpha(0.4f);
-        sheet.animate().translationY(0).alpha(1f).setDuration(240)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+        sheet.setTranslationY(dp(72));
+        sheet.setAlpha(0.6f);
+        sheet.animate().translationY(0).alpha(1f).setDuration(320)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
                 .start();
     }
 
@@ -5056,8 +5162,8 @@ public class MainActivity extends Activity {
     private LinearLayout cardLayout() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(18), dp(16), dp(18), dp(16));
-        card.setBackground(rounded(CARD, dp(22), 0));
+        card.setPadding(dp(18), dp(17), dp(18), dp(17));
+        card.setBackground(rounded(CARD, dp(24), 0));
         card.setElevation(dp(2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -5092,6 +5198,8 @@ public class MainActivity extends Activity {
 
     private TextView chipView(String text, int bg, int fg) {
         TextView chip = tv(text, 11.5f, fg, true);
+        chip.setSingleLine(true);
+        chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
         chip.setPadding(dp(9), dp(4), dp(9), dp(4));
         chip.setBackground(rounded(bg, dp(12), 0));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -5106,7 +5214,7 @@ public class MainActivity extends Activity {
         LinearLayout btn = new LinearLayout(this);
         btn.setOrientation(LinearLayout.HORIZONTAL);
         btn.setGravity(Gravity.CENTER);
-        btn.setPadding(dp(16), dp(11), dp(16), dp(11));
+        btn.setPadding(dp(8), 0, dp(8), 0);
         if (primary) {
             btn.setBackground(ripple(gradient(ACCENT_A, ACCENT_B, dp(24)), 0x33FFFFFF));
             btn.setElevation(dp(3));
@@ -5114,14 +5222,17 @@ public class MainActivity extends Activity {
             btn.setBackground(ripple(rounded(SOFT2, dp(24), 0), accentAlpha(0x1A)));
         }
         if (iconRes != 0) {
-            ImageView iv = icon(iconRes, primary ? Color.WHITE : TEAL_DEEP, 16);
-            btn.addView(iv, new LinearLayout.LayoutParams(dp(16), dp(16)));
+            ImageView iv = icon(iconRes, primary ? Color.WHITE : TEAL_DEEP, 15);
+            btn.addView(iv, new LinearLayout.LayoutParams(dp(15), dp(15)));
         }
         TextView t = tv(text, 14, primary ? Color.WHITE : TEAL_DEEP, true);
-        t.setPadding(iconRes != 0 ? dp(6) : 0, 0, 0, 0);
+        t.setPadding(iconRes != 0 ? dp(5) : 0, 0, 0, 0);
+        t.setSingleLine(true);
+        t.setMaxLines(1);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setGravity(Gravity.CENTER);
         btn.addView(t);
-        btn.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        btn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1f));
         feedback(btn);
         btn.setOnClickListener(listener);
         return btn;
@@ -5197,6 +5308,14 @@ public class MainActivity extends Activity {
     }
 
     private void styleSelectChip(TextView chip, boolean selected) {
+        Object prev = chip.getTag();
+        chip.setTag(selected);
+        if (selected && prev != null && !Boolean.TRUE.equals(prev)) {
+            chip.setScaleX(0.94f); chip.setScaleY(0.94f);
+            chip.animate().scaleX(1f).scaleY(1f).setDuration(200)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
+                    .start();
+        }
         if (selected) {
             chip.setBackground(ripple(gradient(ACCENT_A, ACCENT_B, dp(16)), 0x33FFFFFF));
             chip.setTextColor(Color.WHITE);
