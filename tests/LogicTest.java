@@ -374,6 +374,31 @@ public class LogicTest {
         }
         check("poem fav key round trip", favRoundTrip);
         check("legacy fav key maps first", Poems.libraryByFavKey("lib:凉州词") != null);
+        // v4.1 calendar week/month/year outline stats + week start
+        check("weekStartOf Mon", Store.weekStartOf(ts(2027, 1, 1, 12, 0), 1) == ts(2026, 12, 28, 0, 0));
+        check("weekStartOf Sun", Store.weekStartOf(ts(2027, 1, 1, 12, 0), 7) == ts(2026, 12, 27, 0, 0));
+        JSONObject rsRoot = new JSONObject();
+        rsRoot.put("plans", new JSONArray()); rsRoot.put("history", new JSONArray());
+        rsRoot.put("timers", new JSONArray());
+        JSONObject rp = plan(ts(2026, 12, 31, 9, 0), "once");
+        rp.put("category", "工作");
+        Store.plans(rsRoot).put(rp);
+        JSONObject rp2 = plan(ts(2027, 1, 2, 9, 0), "once");
+        rp2.put("id", "p2"); rp2.put("category", "生活");
+        Store.plans(rsRoot).put(rp2);
+        Store.addHistory(rsRoot, "p9", "done", "工作", ts(2026, 12, 29, 9, 0),
+                ts(2026, 12, 29, 10, 0), Store.ST_DONE, "plan", null);
+        Store.addHistory(rsRoot, "p8", "skip", "学习", ts(2026, 12, 30, 9, 0),
+                ts(2026, 12, 30, 10, 0), Store.ST_SKIPPED, "plan", null);
+        JSONObject rs = Store.rangeStats(rsRoot, ts(2026, 12, 28, 0, 0),
+                ts(2027, 1, 4, 0, 0), ts(2027, 1, 1, 12, 0));
+        check("rangeStats total", rs.optInt("total") == 4);
+        check("rangeStats done/skipped", rs.optInt("done") == 1 && rs.optInt("skipped") == 1);
+        check("rangeStats pending/overdue", rs.optInt("pending") == 2 && rs.optInt("overdue") == 1);
+        check("rangeStats categories", rs.optJSONObject("categories").optInt("工作") == 2);
+        JSONObject rsMonth = Store.rangeStats(rsRoot, ts(2026, 12, 1, 0, 0),
+                ts(2027, 1, 1, 0, 0), ts(2027, 1, 1, 12, 0));
+        check("rangeStats month bounds", rsMonth.optInt("total") == 3);
         System.out.println("RESULT pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);
     }

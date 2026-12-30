@@ -539,6 +539,66 @@ public final class Store {
         return names[dowMon1 - 1];
     }
 
+    /** Start (00:00) of the week containing dayStart.
+     *  weekStartSetting: 1 = Monday first, 7 = Sunday first. */
+    public static long weekStartOf(long dayStart, int weekStartSetting) {
+        long day = startOfDay(dayStart);
+        int offset = weekStartSetting == 7
+                ? cal(day).get(Calendar.DAY_OF_WEEK) - 1
+                : dowMon1(cal(day)) - 1;
+        return day - offset * 24L * 3600 * 1000;
+    }
+
+    /**
+     * Completion outline for [fromMillis, toMillis), counted by due time:
+     * done/skipped from plan history, pending from projected occurrences
+     * (history occurrences de-duplicated), overdue = pending already due.
+     * Returns {done,total,pending,overdue,skipped,categories:{name:count}}.
+     */
+    public static JSONObject rangeStats(JSONObject root, long fromMillis,
+                                        long toMillis, long now) {
+        int done = 0, pending = 0, overdue = 0, skipped = 0;
+        Map<String, Integer> cats = new LinkedHashMap<>();
+        java.util.Set<String> historyKeys = new HashSet<>();
+        JSONArray hist = history(root);
+        for (int i = 0; i < hist.length(); i++) {
+            JSONObject h = hist.optJSONObject(i);
+            if (h == null || !"plan".equals(historyKind(h))) continue;
+            long due = h.optLong("due");
+            if (due < fromMillis || due >= toMillis) continue;
+            historyKeys.add(h.optString("planId") + "|" + due);
+            if (ST_SKIPPED.equals(historyStatus(h))) skipped++; else done++;
+            String cat = h.optString("category", "其他");
+            Integer c = cats.get(cat);
+            cats.put(cat, c == null ? 1 : c + 1);
+        }
+        for (JSONObject plan : sortedPlans(root)) {
+            if (isSkippedState(plan)) continue;
+            for (long occ : occurrencesIn(plan, fromMillis, toMillis)) {
+                if (historyKeys.contains(plan.optString("id") + "|" + occ)) continue;
+                pending++;
+                if (occ < now) overdue++;
+                String cat = plan.optString("category", "其他");
+                Integer c = cats.get(cat);
+                cats.put(cat, c == null ? 1 : c + 1);
+            }
+        }
+        JSONObject out = new JSONObject();
+        try {
+            out.put("done", done);
+            out.put("pending", pending);
+            out.put("overdue", overdue);
+            out.put("skipped", skipped);
+            out.put("total", done + pending + skipped);
+            JSONObject cj = new JSONObject();
+            for (Map.Entry<String, Integer> e : cats.entrySet()) {
+                cj.put(e.getKey(), e.getValue().intValue());
+            }
+            out.put("categories", cj);
+        } catch (JSONException ignored) {}
+        return out;
+    }
+
     /** Monday=1 .. Sunday=7 */
     public static int dowMon1(Calendar c) {
         int d = c.get(Calendar.DAY_OF_WEEK); // Sun=1..Sat=7
