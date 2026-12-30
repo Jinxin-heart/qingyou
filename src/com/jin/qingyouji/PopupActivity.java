@@ -136,6 +136,11 @@ public class PopupActivity extends Activity {
             }
         }
 
+        // v3.2: AA accent fill/label pair, same rule as MainActivity
+        accentFill = dark ? accent[2]
+                : darkenForContrast(accent[0], Color.WHITE, 5.2);
+        onAccent = dark ? 0xFF0B0B0D : Color.WHITE;
+        accentText = dark ? accent[2] : accentFill;
         // modern popup: deep teal gradient backdrop + white card
         FrameLayout backdrop = new FrameLayout(this);
         GradientDrawable backdropBg = new GradientDrawable(
@@ -162,14 +167,14 @@ public class PopupActivity extends Activity {
 
         FrameLayout bellWrap = new FrameLayout(this);
         GradientDrawable bellBg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR, new int[]{accent[0], accent[2]});
+                GradientDrawable.Orientation.TL_BR, new int[]{accentFill, accentFill});
         bellBg.setShape(GradientDrawable.OVAL);
         bellWrap.setBackground(bellBg);
         bellWrap.setElevation(dp(6));
         android.widget.ImageView bellIcon = new android.widget.ImageView(this);
         android.graphics.drawable.Drawable bellDrawable =
                 getResources().getDrawable(R.drawable.ic_bell, getTheme()).mutate();
-        bellDrawable.setTint(Color.WHITE);
+        bellDrawable.setTint(onAccent);
         bellIcon.setImageDrawable(bellDrawable);
         FrameLayout.LayoutParams bellLp = new FrameLayout.LayoutParams(dp(34), dp(34));
         bellLp.gravity = Gravity.CENTER;
@@ -181,7 +186,7 @@ public class PopupActivity extends Activity {
         TextView kicker = new TextView(this);
         kicker.setText("青悠记提醒");
         kicker.setTextSize(13);
-        kicker.setTextColor(accent[0]);
+        kicker.setTextColor(accentText);
         kicker.setTypeface(Typeface.DEFAULT_BOLD);
         kicker.setGravity(Gravity.CENTER);
         kicker.setPadding(0, dp(18), 0, 0);
@@ -189,7 +194,7 @@ public class PopupActivity extends Activity {
 
         queueBadge = new TextView(this);
         queueBadge.setTextSize(13);
-        queueBadge.setTextColor(accent[0]);
+        queueBadge.setTextColor(accentText);
         queueBadge.setTypeface(Typeface.DEFAULT_BOLD);
         queueBadge.setGravity(Gravity.CENTER);
         queueBadge.setPadding(0, dp(6), 0, 0);
@@ -201,14 +206,14 @@ public class PopupActivity extends Activity {
         TextView closeX = new TextView(this);
         closeX.setText("✕");
         closeX.setTextSize(17);
-        closeX.setTextColor(dark ? 0xFF9DB3AF : 0xFF6E8380);
+        closeX.setTextColor(dark ? 0xFF9DB3AF : 0xFF52665F);
         closeX.setGravity(Gravity.CENTER);
         GradientDrawable closeBg = new GradientDrawable();
         closeBg.setShape(GradientDrawable.OVAL);
         closeBg.setColor(dark ? 0xFF1C2E36 : 0xFFEFF7F5);
         closeX.setBackground(closeBg);
         closeX.setContentDescription("关闭，5 分钟后再提醒");
-        FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(dp(38), dp(38));
+        FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(dp(48), dp(48));
         closeLp.gravity = Gravity.TOP | Gravity.END;
         closeLp.setMargins(0, dp(14), dp(14), 0);
         backdrop.addView(closeX, closeLp);
@@ -236,7 +241,7 @@ public class PopupActivity extends Activity {
         TextView detailView = new TextView(this);
         detailView.setText(detail);
         detailView.setTextSize(15);
-        detailView.setTextColor(dark ? 0xFF9DB3AF : 0xFF6E8380);
+        detailView.setTextColor(dark ? 0xFF9DB3AF : 0xFF52665F);
         detailView.setGravity(Gravity.CENTER);
         detailView.setLineSpacing(dp(3), 1f);
         detailView.setPadding(0, 0, 0, dp(24));
@@ -288,18 +293,22 @@ public class PopupActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
 
         setContentView(rootLayout);
+        boolean reduceMotion = reduceMotion();
         card.setAlpha(0f);
         card.setScaleX(0.92f);
         card.setScaleY(0.92f);
         card.setTranslationY(dp(24));
         card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0)
-                .setDuration(340)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                .setDuration(reduceMotion ? 0 : 320)
+                .setInterpolator(new android.view.animation.PathInterpolator(
+                        0.32f, 0.72f, 0f, 1f))
                 .start();
-        bellWrap.setScaleX(0.6f);
-        bellWrap.setScaleY(0.6f);
-        bellWrap.animate().scaleX(1f).scaleY(1f).setDuration(420).setStartDelay(90)
-                .setInterpolator(new android.view.animation.OvershootInterpolator(1.6f))
+        bellWrap.setScaleX(0.85f);
+        bellWrap.setScaleY(0.85f);
+        bellWrap.animate().scaleX(1f).scaleY(1f)
+                .setDuration(reduceMotion ? 0 : 320)
+                .setStartDelay(reduceMotion ? 0 : 60)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.2f))
                 .start();
         if (Store.vibrateOn(settings)) vibrate();
     }
@@ -315,6 +324,18 @@ public class PopupActivity extends Activity {
         advanceQueue();
     }
 
+    /** System "remove animations" (animator duration scale 0). */
+    private boolean reduceMotion() {
+        try {
+            return android.provider.Settings.Global.getFloat(
+                    getContentResolver(),
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f) == 0f;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private TextView makeButton(String text, boolean primary, View.OnClickListener listener) {
         TextView b = new TextView(this);
         b.setGravity(Gravity.CENTER);
@@ -325,13 +346,13 @@ public class PopupActivity extends Activity {
         GradientDrawable d;
         if (primary) {
             d = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{accent[0], accent[2]});
-            b.setTextColor(Color.WHITE);
+                    new int[]{accentFill, accentFill});
+            b.setTextColor(onAccent);
             b.setElevation(dp(4));
         } else {
             d = new GradientDrawable();
             d.setColor(dark ? 0xFF1C2E36 : 0xFFEFF7F5);
-            b.setTextColor(dark ? 0xFFBFE3DE : accent[1]);
+            b.setTextColor(dark ? 0xFFBFE3DE : accentText);
         }
         d.setCornerRadius(dp(28));
         b.setBackground(new android.graphics.drawable.RippleDrawable(
@@ -340,12 +361,24 @@ public class PopupActivity extends Activity {
         b.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View view, MotionEvent e) {
                 int action = e.getActionMasked();
+                // Same press micro-interaction as MainActivity.feedback():
+                // 0.975 scale, apple ease, instant under reduced motion.
                 if (action == MotionEvent.ACTION_DOWN) {
-                    view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).start();
+                    view.animate().cancel();
+                    view.animate().scaleX(0.975f).scaleY(0.975f)
+                            .setDuration(reduceMotion() ? 0 : 100)
+                            .setInterpolator(new android.view.animation
+                                    .PathInterpolator(0.32f, 0.72f, 0f, 1f))
+                            .start();
                     view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                 } else if (action == MotionEvent.ACTION_UP
                         || action == MotionEvent.ACTION_CANCEL) {
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
+                    view.animate().cancel();
+                    view.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(reduceMotion() ? 0 : 160)
+                            .setInterpolator(new android.view.animation
+                                    .PathInterpolator(0.32f, 0.72f, 0f, 1f))
+                            .start();
                 }
                 return false;
             }
@@ -366,6 +399,30 @@ public class PopupActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
+    }
+
+    private int accentFill, onAccent, accentText;
+
+    private static int darkenForContrast(int color, int fg, double target) {
+        int c = color;
+        for (int i = 0; i < 24; i++) {
+            double la = luminance(c), lb = luminance(fg);
+            if ((Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05) >= target)
+                break;
+            c = Color.rgb((int) (Color.red(c) * 0.96f),
+                    (int) (Color.green(c) * 0.96f),
+                    (int) (Color.blue(c) * 0.96f));
+        }
+        return c;
+    }
+
+    private static double luminance(int c) {
+        double[] ch = {Color.red(c) / 255.0, Color.green(c) / 255.0,
+                Color.blue(c) / 255.0};
+        for (int i = 0; i < 3; i++)
+            ch[i] = ch[i] <= 0.03928 ? ch[i] / 12.92
+                    : Math.pow((ch[i] + 0.055) / 1.055, 2.4);
+        return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
     }
 
     private int dp(int value) {

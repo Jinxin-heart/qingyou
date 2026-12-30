@@ -66,11 +66,38 @@ public class MainActivity extends Activity {
     private int TEAL, TEAL_DEEP, TEAL_BRIGHT, ACCENT_A, ACCENT_B;
     private int BG, CARD, INK, MUTED, FAINT, SOFT, SOFT2, LINE;
     private int AMBER, AMBER_SOFT, RED, RED_SOFT, GREEN, GREEN_SOFT;
+    // v3.2 a11y tokens: fill/text variants that pass WCAG AA (see DESIGN.md)
+    private int ACCENT_FILL, ON_ACCENT, AMBER_TEXT, GREEN_TEXT, RED_TEXT;
     private boolean darkMode = false;
     private String paletteSignature = "";
 
     private int accentAlpha(int alpha) {
         return (alpha << 24) | (TEAL & 0x00FFFFFF);
+    }
+
+    private static double luminance(int c) {
+        double[] ch = {Color.red(c) / 255.0, Color.green(c) / 255.0,
+                Color.blue(c) / 255.0};
+        for (int i = 0; i < 3; i++)
+            ch[i] = ch[i] <= 0.03928 ? ch[i] / 12.92
+                    : Math.pow((ch[i] + 0.055) / 1.055, 2.4);
+        return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+    }
+
+    private static double contrast(int a, int b) {
+        double la = luminance(a), lb = luminance(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    }
+
+    /** Darken toward black in 4% steps until contrast vs fg is met. */
+    private static int darkenForContrast(int color, int fg, double target) {
+        int c = color;
+        for (int i = 0; i < 24 && contrast(c, fg) < target; i++) {
+            c = Color.rgb((int) (Color.red(c) * 0.96f),
+                    (int) (Color.green(c) * 0.96f),
+                    (int) (Color.blue(c) * 0.96f));
+        }
+        return c;
     }
 
     private void applyPalette() {
@@ -90,13 +117,27 @@ public class MainActivity extends Activity {
             AMBER = 0xFFFF9F0A; AMBER_SOFT = 0xFF3A2E1A;
             RED = 0xFFFF453A; RED_SOFT = 0xFF3D2321;
             GREEN = 0xFF30D158; GREEN_SOFT = 0xFF1C332A;
+            // bright accent fill + near-black label (white on bright = 1.9-3.6:1)
+            ACCENT_FILL = accent[2]; ON_ACCENT = 0xFF0B0B0D;
+            AMBER_TEXT = AMBER; GREEN_TEXT = GREEN; RED_TEXT = 0xFFFF6961;
         } else {
             BG = 0xFFF2F2F7; CARD = 0xFFFFFFFF; INK = 0xFF1D1D1F;
-            MUTED = 0xFF636366; FAINT = 0xFF8E8E93;
+            // FAINT was #8E8E93 (3.3:1 on white, fails AA for 12-13sp text);
+            // #6E6E73 = 5.1:1 on card, 4.5:1 on grouped background.
+            MUTED = 0xFF636366; FAINT = 0xFF6E6E73;
             SOFT2 = 0xFFE9E9EB; LINE = 0x333C3C43;
             AMBER = 0xFFFF9500; AMBER_SOFT = 0xFFFFF1DE;
             RED = 0xFFFF3B30; RED_SOFT = 0xFFFDECEA;
             GREEN = 0xFF34C759; GREEN_SOFT = 0xFFE2F5EC;
+            // vivid AMBER/GREEN/RED stay for dots/fills; *_TEXT pass 4.5:1
+            // on their soft chips (vivid versions were 2.0-3.1:1).
+            AMBER_TEXT = 0xFFA85A00; GREEN_TEXT = 0xFF1E7A34;
+            RED_TEXT = 0xFFD70015;
+            // accent fill/text: darken only until white label reaches 5.2:1
+            // (default teal was 2.5:1). Bright TEAL stays for hero/graphics.
+            ACCENT_FILL = darkenForContrast(accent[0], Color.WHITE, 5.2);
+            ON_ACCENT = Color.WHITE;
+            TEAL_DEEP = ACCENT_FILL;
         }
         SOFT = (0x1F << 24) | (TEAL & 0x00FFFFFF); // accent at 12%
         paletteSignature = Store.themeMode(settings) + "|" + Store.accentIndex(settings)
@@ -178,12 +219,24 @@ public class MainActivity extends Activity {
     private String lblSkip = "今天跳过";
 
     private int dur(int ms) {
+        // Respect system "remove animations" (animator duration scale 0):
+        // every transition collapses to an instant state change.
+        try {
+            float scale = android.provider.Settings.Global.getFloat(
+                    getContentResolver(),
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+            if (scale == 0f) return 0;
+        } catch (Exception ignored) { }
         return Math.max(0, ms * 100 / Math.max(10, animSpeedPct));
     }
 
-    /** Apple-style ease-out cubic (iOS cubic-bezier .32,.72,0,1). */
+    /** Apple-style ease-out cubic (iOS cubic-bezier .32,.72,0,1).
+     *  One shared instance (stateless): no allocation per tween. */
+    private static final android.view.animation.Interpolator APPLE_EASE =
+            new android.view.animation.PathInterpolator(0.32f, 0.72f, 0f, 1f);
+
     private android.view.animation.Interpolator appleEase() {
-        return new android.view.animation.PathInterpolator(0.32f, 0.72f, 0f, 1f);
+        return APPLE_EASE;
     }
 
     private void loadParams(JSONObject root) {
@@ -573,14 +626,14 @@ public class MainActivity extends Activity {
             centerWrap.setClipChildren(false);
             centerWrap.setElevation(dp(4));
             centerCircle = new FrameLayout(this);
-            centerIcon = icon(R.drawable.ic_plus, Color.WHITE, 24);
+            centerIcon = icon(R.drawable.ic_plus, ON_ACCENT, 24);
             FrameLayout.LayoutParams ciLp = new FrameLayout.LayoutParams(dp(24), dp(24));
             ciLp.gravity = Gravity.CENTER;
             centerCircle.addView(centerIcon, ciLp);
             centerCircle.setElevation(dp(4));
-            centerCircle.setBackground(ripple(rounded(TEAL, dp(26), 0), 0x33FFFFFF));
+            centerCircle.setBackground(ripple(rounded(ACCENT_FILL, dp(26), 0), 0x33FFFFFF));
             centerWrap.addView(centerCircle, new LinearLayout.LayoutParams(dp(52), dp(52)));
-            centerLabel = tv("新建", 11.5f, TEAL, true);
+            centerLabel = tv("新建", 11.5f, TEAL_DEEP, true);
             centerLabel.setGravity(Gravity.CENTER);
             centerLabel.setPadding(0, dp(2), 0, 0);
             centerWrap.addView(centerLabel);
@@ -668,14 +721,19 @@ public class MainActivity extends Activity {
                             || currentTab == 16))
                     || (i == 29 && currentTab == 17)
                     || (i == 30 && currentTab == 18);
-            tabIcons[i].setColorFilter(active ? TEAL : FAINT);
-            tabLabels[i].setTextColor(active ? TEAL : FAINT);
+            tabIcons[i].setColorFilter(active ? TEAL_DEEP : FAINT);
+            tabLabels[i].setTextColor(active ? TEAL_DEEP : FAINT);
             tabLabels[i].setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             tabPills[i].setBackground(active ? rounded(SOFT, dp(14), 0) : null);
+            if (tabViews[i] != null) {
+                tabViews[i].setSelected(active);
+                if (Build.VERSION.SDK_INT >= 30)
+                    tabViews[i].setStateDescription(active ? "已选中" : null);
+            }
             if (animate && active) {
-                tabPills[i].setScaleX(0.7f);
-                tabPills[i].setAlpha(0.3f);
-                tabPills[i].animate().scaleX(1f).alpha(1f).setDuration(dur(280))
+                tabPills[i].setScaleX(0.92f);
+                tabPills[i].setAlpha(0.6f);
+                tabPills[i].animate().scaleX(1f).alpha(1f).setDuration(dur(220))
                         .setInterpolator(appleEase())
                         .start();
             }
@@ -736,7 +794,7 @@ public class MainActivity extends Activity {
             card.setAlpha(0.25f);
             card.setTranslationX(monthAnimDir * dp(36));
             card.animate().alpha(1f).translationX(0).setDuration(dur(280))
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                    .setInterpolator(appleEase())
                     .start();
             monthAnimDir = 0;
         }
@@ -797,6 +855,10 @@ public class MainActivity extends Activity {
      *  Detail pages push in from the right, back pops from the left. */
     private void animateContentIn() {
         int count = Math.min(content.getChildCount(), 12);
+        // Stagger as a capped total amount (GSAP stagger:{amount}), not a
+        // fixed per-item step: long lists cascade within the same 120ms
+        // window instead of items 5+ all starting simultaneously.
+        float step = count > 1 ? Math.min(30f, 120f / (count - 1)) : 0f;
         int dir = pageAnimDir; pageAnimDir = 0;
         for (int i = 0; i < count; i++) {
             View child = content.getChildAt(i);
@@ -805,8 +867,8 @@ public class MainActivity extends Activity {
             child.setTranslationY(dir == 0 ? dp(16) : dp(4));
             child.setTranslationX(dir == 0 ? 0 : dir * dp(36));
             child.animate().alpha(1f).translationY(0).translationX(0)
-                    .setDuration(dur(340))
-                    .setStartDelay(dur((int) Math.min(i * 22L, 132L)))
+                    .setDuration(dur(300))
+                    .setStartDelay(dur(Math.round(i * step)))
                     .setInterpolator(appleEase())
                     .start();
         }
@@ -1109,9 +1171,11 @@ public class MainActivity extends Activity {
             } else {
                 for (JSONObject e : dayEntries) content.addView(scheduleRow(e, now));
             }
-            TextView addForDay = tv("＋ 为这一天新建规划", 14.5f, TEAL, true);
+            TextView addForDay = tv("＋ 为这一天新建规划", 14.5f, TEAL_DEEP, true);
             addForDay.setGravity(Gravity.CENTER);
             addForDay.setPadding(0, dp(13), 0, dp(13));
+            addForDay.setMinHeight(dp(48));
+            addForDay.setGravity(Gravity.CENTER);
             addForDay.setBackground(ripple(rounded(SOFT, dp(22), 0), accentAlpha(0x22)));
             feedback(addForDay);
             addForDay.setOnClickListener(new View.OnClickListener() {
@@ -1125,6 +1189,8 @@ public class MainActivity extends Activity {
             TextView backToday = tv("回到今天", 13.5f, MUTED, true);
             backToday.setGravity(Gravity.CENTER);
             backToday.setPadding(0, dp(8), 0, dp(8));
+            backToday.setMinHeight(dp(48));
+            backToday.setGravity(Gravity.CENTER);
             feedback(backToday);
             backToday.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { schedDay = 0; render(); }
@@ -1197,10 +1263,10 @@ public class MainActivity extends Activity {
         FrameLayout circle = new FrameLayout(this);
         GradientDrawable cd = new GradientDrawable();
         cd.setShape(GradientDrawable.OVAL);
-        cd.setColor(skipped ? FAINT : GREEN);
+        cd.setColor(skipped ? FAINT : (darkMode ? GREEN : GREEN_TEXT));
         circle.setBackground(cd);
         ImageView ck = icon(skipped ? R.drawable.ic_close : R.drawable.ic_check,
-                Color.WHITE, 15);
+                darkMode && !skipped ? 0xFF0B0B0D : Color.WHITE, 15);
         FrameLayout.LayoutParams ckLp = new FrameLayout.LayoutParams(dp(15), dp(15));
         ckLp.gravity = Gravity.CENTER;
         circle.addView(ck, ckLp);
@@ -1232,7 +1298,7 @@ public class MainActivity extends Activity {
         row.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView chip = chipView(skipped ? "已跳过 ▾" : "已完成 ▾",
-                skipped ? CARD : GREEN_SOFT, skipped ? MUTED : GREEN);
+                skipped ? CARD : GREEN_SOFT, skipped ? MUTED : GREEN_TEXT);
         row.addView(chip);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1282,8 +1348,8 @@ public class MainActivity extends Activity {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout bellWrap = new FrameLayout(this);
-        bellWrap.setBackground(rounded(TEAL, dp(12), 0));
-        ImageView bell = icon(R.drawable.ic_bell, Color.WHITE, 17);
+        bellWrap.setBackground(rounded(ACCENT_FILL, dp(12), 0));
+        ImageView bell = icon(R.drawable.ic_bell, ON_ACCENT, 17);
         FrameLayout.LayoutParams bellLp = new FrameLayout.LayoutParams(dp(17), dp(17));
         bellLp.gravity = Gravity.CENTER;
         bellWrap.addView(bell, bellLp);
@@ -1379,7 +1445,7 @@ public class MainActivity extends Activity {
         card.setAlpha(0f);
         card.setTranslationY(-dp(26));
         card.animate().alpha(1f).translationY(0).setDuration(dur(300))
-                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                .setInterpolator(appleEase())
                 .start();
         if (Store.vibrateOn(settings)) {
             try {
@@ -1393,14 +1459,15 @@ public class MainActivity extends Activity {
 
     private View bannerAction(String text, boolean primary,
                               View.OnClickListener listener) {
-        TextView b = tv(text, 13.5f, primary ? Color.WHITE : TEAL_DEEP, true);
+        TextView b = tv(text, 13.5f, primary ? ON_ACCENT : TEAL_DEEP, true);
         b.setGravity(Gravity.CENTER);
         b.setSingleLine(true);
         b.setEllipsize(android.text.TextUtils.TruncateAt.END);
         b.setPadding(dp(4), dp(13), dp(4), dp(13));
+        b.setMinHeight(dp(48));
         b.setBackground(ripple(primary
-                ? rounded(TEAL, dp(14), 0)
-                : rounded(SOFT2, dp(18), 0),
+                ? rounded(ACCENT_FILL, dp(14), 0)
+                : rounded(SOFT2, dp(14), 0),
                 primary ? 0x33FFFFFF : accentAlpha(0x1A)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1514,11 +1581,11 @@ public class MainActivity extends Activity {
     private TextView heroPill(String text) {
         TextView b = tv(text, 13.5f, darkMode ? 0xFF075E63 : TEAL_DEEP, true);
         b.setGravity(Gravity.CENTER);
-        b.setMinHeight(dp(38));
+        b.setMinHeight(dp(48));
         b.setMinWidth(dp(76));
-        b.setPadding(dp(14), dp(7), dp(14), dp(7));
+        b.setPadding(dp(16), dp(7), dp(16), dp(7));
         b.setIncludeFontPadding(false);
-        b.setBackground(ripple(rounded(Color.WHITE, dp(19), 0), accentAlpha(0x22)));
+        b.setBackground(ripple(rounded(Color.WHITE, dp(24), 0), accentAlpha(0x22)));
         b.setElevation(dpf(1f));
         feedback(b);
         return b;
@@ -1636,7 +1703,7 @@ public class MainActivity extends Activity {
                     String g = title.isEmpty() ? "·" : title.substring(0, 1);
                     int fill, stroke, glyphColor;
                     if (Store.ST_DONE.equals(st)) {
-                        fill = TEAL; stroke = 0; glyphColor = Color.WHITE; g = "✓";
+                        fill = ACCENT_FILL; stroke = 0; glyphColor = ON_ACCENT; g = "✓";
                     } else if (Store.ST_SKIPPED.equals(st)) {
                         fill = darkMode ? 0xFF3A3A3C : 0xFFE9E9EB;
                         stroke = FAINT; glyphColor = FAINT; g = "–";
@@ -1644,7 +1711,7 @@ public class MainActivity extends Activity {
                         fill = Color.WHITE; stroke = TEAL_DEEP;
                         glyphColor = darkMode ? 0xFF075E63 : TEAL_DEEP;
                     } else if (e.optLong("due") < now) {
-                        fill = RED; stroke = 0; glyphColor = Color.WHITE; g = "!";
+                        fill = darkMode ? RED : RED_TEXT; stroke = 0; glyphColor = Color.WHITE; g = "!";
                     } else {
                         fill = darkMode ? 0xCCFFFFFF : 0xE6FFFFFF;
                         stroke = TEAL; glyphColor = darkMode ? 0xFF075E63 : TEAL_DEEP;
@@ -1734,10 +1801,10 @@ public class MainActivity extends Activity {
             wd.setPadding(0, 0, 0, 0);
             cell.addView(wd);
             FrameLayout numWrap = new FrameLayout(this);
-            if (isSelected) numWrap.setBackground(rounded(TEAL, dp(20), 0));
+            if (isSelected) numWrap.setBackground(rounded(ACCENT_FILL, dp(20), 0));
             else if (isToday) numWrap.setBackground(rounded(SOFT, dp(20), 0));
             TextView num = tv(String.valueOf(Store.cal(day).get(Calendar.DAY_OF_MONTH)),
-                    15, isSelected ? Color.WHITE : isToday ? TEAL_DEEP : INK,
+                    15, isSelected ? ON_ACCENT : isToday ? TEAL_DEEP : INK,
                     isSelected || isToday);
             num.setGravity(Gravity.CENTER);
             num.setPadding(0, 0, 0, 0);
@@ -1820,7 +1887,7 @@ public class MainActivity extends Activity {
                         : " · " + p.optString("category", "其他"))
                 + ("不重复".equals(repeat) || "仅一次".equals(repeat) ? "" : " · " + repeat)
                 + (overdue ? " · 已过期" : "");
-        TextView metaTv = tv(meta, 12.5f, overdue ? RED : MUTED, overdue);
+        TextView metaTv = tv(meta, 12.5f, overdue ? RED_TEXT : MUTED, overdue);
         metaTv.setPadding(0, dp(2), 0, 0);
         metaTv.setMaxLines(1);
         metaTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -1884,7 +1951,7 @@ public class MainActivity extends Activity {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(0, dp(8), 0, dp(14));
-        TextView back = tv("‹", 28, TEAL, false);
+        TextView back = tv("‹", 28, TEAL_DEEP, false);
         back.setGravity(Gravity.CENTER);
         back.setPadding(0, 0, 0, dp(3));
         back.setBackground(ripple(rounded(0, dp(20), 0), accentAlpha(0x1A)));
@@ -1892,7 +1959,7 @@ public class MainActivity extends Activity {
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { goBackPage(); }
         });
-        head.addView(back, new LinearLayout.LayoutParams(dp(32), dp(48)));
+        head.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(dp(4), 0, 0, 0);
@@ -2024,13 +2091,13 @@ public class MainActivity extends Activity {
             long shown = cd ? Math.max(0, (activeT.optLong("endsAt") - now) / 1000)
                     : activeElapsedSec(activeT, now);
             LinearLayout banner = cardLayout();
-            banner.setBackground(ripple(rounded(TEAL, dp(16), 0), 0x33FFFFFF));
+            banner.setBackground(ripple(rounded(ACCENT_FILL, dp(16), 0), 0x33FFFFFF));
             TextView bt = tv((cd ? "倒计时中 · " : "计时中 · ")
                     + activeT.optString("title") + "  " + fmtDuration(shown),
-                    16, Color.WHITE, true);
+                    16, ON_ACCENT, true);
             bt.setPadding(0, 0, 0, 0);
             banner.addView(bt);
-            TextView bs = tv("点这里查看 / 结束确认", 12.5f, 0xE6FFFFFF, false);
+            TextView bs = tv("点这里查看 / 结束确认", 12.5f, ON_ACCENT, false);
             bs.setPadding(0, dp(3), 0, 0);
             banner.addView(bs);
             feedback(banner);
@@ -2219,7 +2286,7 @@ public class MainActivity extends Activity {
         drawerPanel.animate().cancel();
         drawerScrim.animate().alpha(1f).setDuration(dur(240)).start();
         drawerPanel.animate().translationX(0).setDuration(dur(300))
-                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                .setInterpolator(appleEase())
                 .start();
     }
 
@@ -2228,14 +2295,14 @@ public class MainActivity extends Activity {
         drawerOpen = false;
         drawerScrim.animate().cancel();
         drawerPanel.animate().cancel();
-        drawerScrim.animate().alpha(0f).setDuration(dur(220))
+        drawerScrim.animate().alpha(0f).setDuration(dur(180))
                 .withEndAction(new Runnable() {
                     @Override public void run() {
                         if (!drawerOpen) drawerScrim.setVisibility(View.GONE);
                     }
                 }).start();
-        drawerPanel.animate().translationX(-drawerWidth()).setDuration(dur(260))
-                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+        drawerPanel.animate().translationX(-drawerWidth()).setDuration(dur(220))
+                .setInterpolator(appleEase())
                 .withEndAction(new Runnable() {
                     @Override public void run() {
                         if (!drawerOpen) drawerPanel.setVisibility(View.GONE);
@@ -2254,7 +2321,7 @@ public class MainActivity extends Activity {
         brand.setOrientation(LinearLayout.HORIZONTAL);
         brand.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout logo = new FrameLayout(this);
-        logo.setBackground(rounded(0xFF17B3A6, dp(12), 0));
+        logo.setBackground(rounded(darkenForContrast(0xFF17B3A6, Color.WHITE, 3.1), dp(12), 0));
         logo.setElevation(0);
         ImageView logoImg = new ImageView(this);
         logoImg.setImageResource(R.drawable.ic_launcher_foreground);
@@ -2428,7 +2495,7 @@ public class MainActivity extends Activity {
         row.setBackground(ripple(rounded(selected ? SOFT : CARD, dp(12), LINE),
                 accentAlpha(0x1A)));
         FrameLayout iconWrap = new FrameLayout(this);
-        iconWrap.setBackground(rounded(drawerIconColor(tab), dp(8), 0));
+        iconWrap.setBackground(rounded(darkenForContrast(drawerIconColor(tab), Color.WHITE, 3.1), dp(8), 0));
         ImageView iv = icon(iconRes, Color.WHITE, 17);
         FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(17), dp(17));
         ivLp.gravity = Gravity.CENTER;
@@ -2461,6 +2528,9 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, 0, dp(8));
         row.setLayoutParams(lp);
+        row.setSelected(selected);
+        if (Build.VERSION.SDK_INT >= 30)
+            row.setStateDescription(selected ? "当前页面" : null);
         feedback(row);
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -2483,8 +2553,10 @@ public class MainActivity extends Activity {
         LinearLayout dayRow = new LinearLayout(this);
         dayRow.setOrientation(LinearLayout.HORIZONTAL);
         dayRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView prev = tv("‹ 前一天", 13.5f, TEAL, true);
+        TextView prev = tv("‹ 前一天", 13.5f, TEAL_DEEP, true);
         prev.setPadding(dp(10), dp(7), dp(10), dp(7));
+        prev.setMinHeight(dp(48));
+        prev.setGravity(Gravity.CENTER);
         prev.setBackground(ripple(rounded(SOFT2, dp(15), 0), accentAlpha(0x14)));
         feedback(prev);
         prev.setOnClickListener(new View.OnClickListener() {
@@ -2500,8 +2572,10 @@ public class MainActivity extends Activity {
         dayRow.addView(dayTitle, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView next = tv("后一天 ›", 13.5f,
-                Store.sameDay(healthDay, now) ? FAINT : TEAL, true);
+                Store.sameDay(healthDay, now) ? FAINT : TEAL_DEEP, true);
         next.setPadding(dp(10), dp(7), dp(10), dp(7));
+        next.setMinHeight(dp(48));
+        next.setGravity(Gravity.CENTER);
         next.setBackground(ripple(rounded(SOFT2, dp(15), 0), accentAlpha(0x14)));
         feedback(next);
         next.setOnClickListener(new View.OnClickListener() {
@@ -3266,7 +3340,7 @@ public class MainActivity extends Activity {
                     + Store.fmtTime(rec.optLong("endedAt"))
                     + ("countdown".equals(rec.optString("mode")) ? " · 倒计时" : " · 正计时")
                     + (cancelled ? " · 已取消（不计入统计）" : ""),
-                    13, cancelled ? RED : MUTED, false);
+                    13, cancelled ? RED_TEXT : MUTED, false);
             s.setPadding(0, dp(3), 0, 0);
             rowCard.addView(s);
             JSONArray recCps = rec.optJSONArray("checkpoints");
@@ -3517,14 +3591,14 @@ public class MainActivity extends Activity {
         if (o == null) return;
         long d = Store.countdownDays(o, now);
         LinearLayout card = cardLayout();
-        card.setBackground(ripple(rounded(TEAL, dp(16), 0), 0x33FFFFFF));
-        TextView t = tv("📌 " + o.optString("title"), 16, Color.WHITE, true);
+        card.setBackground(ripple(rounded(ACCENT_FILL, dp(16), 0), 0x33FFFFFF));
+        TextView t = tv("📌 " + o.optString("title"), 16, ON_ACCENT, true);
         t.setPadding(0, 0, 0, 0);
         card.addView(t);
         TextView s = tv(d > 0 ? "还有 " + d + " 天 · " + Store.fmtDate(o.optLong("date"))
                 : d == 0 ? "就是今天 · " + Store.fmtDate(o.optLong("date"))
                 : "已过 " + (-d) + " 天 · " + Store.fmtDate(o.optLong("date")),
-                13, 0xE6FFFFFF, false);
+                13, ON_ACCENT, false);
         s.setPadding(0, dp(3), 0, 0);
         card.addView(s);
         feedback(card);
@@ -3550,11 +3624,11 @@ public class MainActivity extends Activity {
             FrameLayout circle = new FrameLayout(this);
             GradientDrawable cd = new GradientDrawable();
             cd.setShape(GradientDrawable.OVAL);
-            cd.setColor(checked ? TEAL : CARD);
-            cd.setStroke(dp(2), TEAL);
+            cd.setColor(checked ? ACCENT_FILL : CARD);
+            cd.setStroke(dp(2), TEAL_DEEP);
             circle.setBackground(cd);
             if (checked) {
-                ImageView ck = icon(R.drawable.ic_check, Color.WHITE, 15);
+                ImageView ck = icon(R.drawable.ic_check, ON_ACCENT, 15);
                 FrameLayout.LayoutParams ckLp = new FrameLayout.LayoutParams(dp(15), dp(15));
                 ckLp.gravity = Gravity.CENTER;
                 circle.addView(ck, ckLp);
@@ -3653,11 +3727,11 @@ public class MainActivity extends Activity {
             head.addView(texts, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             TextView checkBtn = tv(checked ? "✓ 已打卡" : "打卡", 14.5f,
-                    checked ? TEAL_DEEP : Color.WHITE, true);
+                    checked ? TEAL_DEEP : ON_ACCENT, true);
             checkBtn.setGravity(Gravity.CENTER);
             checkBtn.setPadding(dp(18), dp(11), dp(18), dp(11));
             checkBtn.setBackground(ripple(checked ? rounded(SOFT, dp(22), 0)
-                    : rounded(TEAL, dp(16), 0), 0x33FFFFFF));
+                    : rounded(ACCENT_FILL, dp(16), 0), 0x33FFFFFF));
             feedback(checkBtn);
             checkBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -4013,7 +4087,7 @@ public class MainActivity extends Activity {
             TextView t = tv("月预算 ¥" + budgetYuan + " · 已用 "
                     + Math.round(frac * 100) + "%"
                     + (totals[0] > budgetYuan * 100L ? " · 已超支" : ""),
-                    14.5f, totals[0] > budgetYuan * 100L ? RED : INK, true);
+                    14.5f, totals[0] > budgetYuan * 100L ? RED_TEXT : INK, true);
             t.setPadding(0, 0, 0, dp(10));
             card.addView(t);
             FrameLayout track = new FrameLayout(this);
@@ -4168,7 +4242,7 @@ public class MainActivity extends Activity {
             row.addView(texts, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             TextView amt = tv((income ? "+" : "-") + "¥" + fmtMoney(rec.optLong("cents")),
-                    16, income ? GREEN : RED, true);
+                    16, income ? GREEN_TEXT : RED_TEXT, true);
             amt.setPadding(0, 0, 0, 0);
             row.addView(amt);
             rowCard.addView(row);
@@ -4936,7 +5010,7 @@ public class MainActivity extends Activity {
             TextView t = tv(names[i], 13.5f,
                     litSection == i ? INK : MUTED, litSection == i);
             t.setGravity(Gravity.CENTER);
-            t.setMinHeight(dp(44));
+            t.setMinHeight(dp(48));
             t.setPadding(0, dp(11), 0, dp(11));
             if (litSection == i) {
                 t.setBackground(rounded(darkMode ? LINE : Color.WHITE, dp(12), 0));
@@ -5325,9 +5399,10 @@ public class MainActivity extends Activity {
         searchBox.addView(searchIcon, new LinearLayout.LayoutParams(dp(19), dp(19)));
         final EditText searchInput = new EditText(this);
         searchInput.setHint("搜索规划标题、备注或分类");
-        searchInput.setHintTextColor(FAINT);
+        searchInput.setHintTextColor(MUTED);
         searchInput.setText(allQuery);
-        searchInput.setTextSize(15);
+        searchInput.setTextSize(15 * fontScalePct / 100f);
+        searchInput.setMinHeight(dp(48));
         searchInput.setTextColor(INK);
         searchInput.setBackground(null);
         searchInput.setSingleLine(true);
@@ -5470,7 +5545,7 @@ public class MainActivity extends Activity {
         LinearLayout timeCol = new LinearLayout(this);
         timeCol.setOrientation(LinearLayout.VERTICAL);
         timeCol.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView time = tv(Store.fmtTime(due), 17, overdue ? RED : TEAL_DEEP, true);
+        TextView time = tv(Store.fmtTime(due), 17, overdue ? RED_TEXT : TEAL_DEEP, true);
         time.setPadding(0, 0, 0, 0);
         timeCol.addView(time);
         String dayLabel = Store.sameDay(due, now) ? "今天"
@@ -5478,7 +5553,7 @@ public class MainActivity extends Activity {
                 : (Store.cal(due).get(Calendar.MONTH) + 1) + "月"
                 + Store.cal(due).get(Calendar.DAY_OF_MONTH) + "日";
         TextView day = tv(overdue && !Store.sameDay(due, now) ? dayLabel : dayLabel,
-                11.5f, overdue ? RED : FAINT, false);
+                11.5f, overdue ? RED_TEXT : FAINT, false);
         day.setPadding(0, dp(1), 0, 0);
         timeCol.addView(day);
         top.addView(timeCol, new LinearLayout.LayoutParams(dp(58),
@@ -5532,13 +5607,13 @@ public class MainActivity extends Activity {
         meta.setPadding(0, dp(8), 0, 0);
         meta.addView(chipView(p.optString("category", "其他"), SOFT, TEAL_DEEP));
         meta.addView(chipView(Store.repeatLabel(p), SOFT2, MUTED));
-        if (important) meta.addView(chipView("重要", AMBER_SOFT, AMBER));
-        if (overdue) meta.addView(chipView("已逾期", RED_SOFT, RED));
+        if (important) meta.addView(chipView("重要", AMBER_SOFT, AMBER_TEXT));
+        if (overdue) meta.addView(chipView("已逾期", RED_SOFT, RED_TEXT));
         if (skipped) meta.addView(chipView("已跳过", SOFT2, MUTED));
         long snoozedUntil = p.optLong("snoozedUntil");
         if (!skipped && snoozedUntil > now) {
             meta.addView(chipView(lblSnooze + " · " + Store.fmtTime(snoozedUntil) + "再提醒",
-                    AMBER_SOFT, AMBER));
+                    AMBER_SOFT, AMBER_TEXT));
         } else if (!skipped) {
             meta.addView(chipView("晚点" + Store.planSnooze(p) + "分钟", SOFT2, MUTED));
         }
@@ -5582,11 +5657,11 @@ public class MainActivity extends Activity {
                 FrameLayout circle = new FrameLayout(this);
                 GradientDrawable cd = new GradientDrawable();
                 cd.setShape(GradientDrawable.OVAL);
-                cd.setColor(done ? GREEN : CARD);
+                cd.setColor(done ? (darkMode ? GREEN : GREEN_TEXT) : CARD);
                 if (!done) cd.setStroke(dp(1) + 1, LINE);
                 circle.setBackground(cd);
                 if (done) {
-                    ImageView ck = icon(R.drawable.ic_check, Color.WHITE, 13);
+                    ImageView ck = icon(R.drawable.ic_check, darkMode ? 0xFF0B0B0D : Color.WHITE, 13);
                     FrameLayout.LayoutParams ckLp = new FrameLayout.LayoutParams(dp(13), dp(13));
                     ckLp.gravity = Gravity.CENTER;
                     circle.addView(ck, ckLp);
@@ -6125,7 +6200,7 @@ public class MainActivity extends Activity {
                 + (displayedMonth.get(Calendar.MONTH) + 1) + "月", 19, INK, true);
         monthTitle.setPadding(0, 0, 0, 0);
         monthTitleWrap.addView(monthTitle);
-        TextView caret = tv(" ▾", 14, TEAL, true);
+        TextView caret = tv(" ▾", 14, TEAL_DEEP, true);
         caret.setPadding(0, 0, 0, 0);
         monthTitleWrap.addView(caret);
         feedback(monthTitleWrap);
@@ -6184,7 +6259,7 @@ public class MainActivity extends Activity {
         String[] wk = weekStart == 1 ? wkMon : wkSun;
         for (int i = 0; i < 7; i++) {
             boolean weekend = weekStart == 1 ? i >= 5 : (i == 0 || i == 6);
-            TextView t = tv(wk[i], 12, weekend ? RED : FAINT, true);
+            TextView t = tv(wk[i], 12, weekend ? RED_TEXT : FAINT, true);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, dp(6), 0, dp(4));
             weekHeader.addView(t, new LinearLayout.LayoutParams(0,
@@ -6211,7 +6286,7 @@ public class MainActivity extends Activity {
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setGravity(Gravity.CENTER);
-                int numColor = isSelected ? Color.WHITE
+                int numColor = isSelected ? ON_ACCENT
                         : !inMonth ? FAINT
                         : isToday ? TEAL_DEEP : INK;
                 TextView num = tv(String.valueOf(dayCal.get(Calendar.DAY_OF_MONTH)),
@@ -6242,7 +6317,7 @@ public class MainActivity extends Activity {
                 cell.addView(dots, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
                 if (isSelected) {
-                    cell.setBackground(rounded(TEAL, dp(16), 0));
+                    cell.setBackground(rounded(ACCENT_FILL, dp(16), 0));
                     cell.setElevation(dp(3));
                 } else if (isToday) {
                     GradientDrawable ring = new GradientDrawable();
@@ -6308,8 +6383,10 @@ public class MainActivity extends Activity {
         dayTitle.setPadding(dp(2), 0, 0, 0);
         dayHead.addView(dayTitle, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView addBtn = tv("＋ 添加规划", 13.5f, TEAL, true);
+        TextView addBtn = tv("＋ 添加规划", 13.5f, TEAL_DEEP, true);
         addBtn.setPadding(dp(12), dp(7), dp(12), dp(7));
+        addBtn.setMinHeight(dp(48));
+        addBtn.setGravity(Gravity.CENTER);
         addBtn.setBackground(ripple(rounded(SOFT2, dp(15), 0), accentAlpha(0x14)));
         feedback(addBtn);
         addBtn.setOnClickListener(new View.OnClickListener() {
@@ -6381,7 +6458,7 @@ public class MainActivity extends Activity {
                 row.addView(texts, new LinearLayout.LayoutParams(0,
                         ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 TextView stChip = chipView(overdue ? "已逾期 ▾" : "待处理 ▾",
-                        overdue ? RED_SOFT : SOFT, overdue ? RED : TEAL_DEEP);
+                        overdue ? RED_SOFT : SOFT, overdue ? RED_TEXT : TEAL_DEEP);
                 row.addView(stChip);
                 card.addView(row);
                 feedback(card);
@@ -6499,7 +6576,8 @@ public class MainActivity extends Activity {
         TextView t = tv(label, 13.5f, TEAL_DEEP, true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(18), dp(9), dp(18), dp(9));
-        t.setBackground(ripple(rounded(SOFT2, dp(18), 0), accentAlpha(0x14)));
+        t.setMinHeight(dp(48));
+        t.setBackground(ripple(rounded(SOFT2, dp(24), 0), accentAlpha(0x14)));
         feedback(t);
         t.setOnClickListener(listener);
         return t;
@@ -6602,7 +6680,7 @@ public class MainActivity extends Activity {
         row.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView statusChip = chipView(skipped ? "已跳过 ▾" : "已完成 ▾",
-                skipped ? SOFT2 : GREEN_SOFT, skipped ? MUTED : GREEN);
+                skipped ? SOFT2 : GREEN_SOFT, skipped ? MUTED : GREEN_TEXT);
         row.addView(statusChip);
         card.addView(row);
         feedback(card);
@@ -6636,13 +6714,15 @@ public class MainActivity extends Activity {
 
     private View navArrow(String glyph, View.OnClickListener listener) {
         FrameLayout btn = new FrameLayout(this);
-        btn.setBackground(ripple(rounded(SOFT2, dp(18), 0), accentAlpha(0x1A)));
+        btn.setBackground(ripple(rounded(SOFT2, dp(24), 0), accentAlpha(0x1A)));
+        btn.setContentDescription(glyph.contains("›") || glyph.contains("\u203a")
+                ? "下一页" : "上一页");
         TextView t = tv(glyph, 20, TEAL_DEEP, true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, 0, 0, dp(2));
         btn.addView(t, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        btn.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(38)));
+        btn.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
         feedback(btn);
         btn.setOnClickListener(listener);
         return btn;
@@ -6721,13 +6801,13 @@ public class MainActivity extends Activity {
             LinearLayout devCard = new LinearLayout(this);
             devCard.setOrientation(LinearLayout.VERTICAL);
             devCard.setPadding(dp(18), dp(16), dp(18), dp(16));
-            devCard.setBackground(gradient(TEAL_DEEP, ACCENT_B, dp(24)));
+            devCard.setBackground(gradient(ACCENT_FILL, ACCENT_FILL, dp(24)));
             devCard.setElevation(0);
-            TextView devTitle = tv("开发者参数中心", 19, Color.WHITE, true);
+            TextView devTitle = tv("开发者参数中心", 19, ON_ACCENT, true);
             devTitle.setPadding(0, 0, 0, 0);
             devCard.addView(devTitle);
             TextView devSub = tv("全部参数可自定义：提醒间隔、番茄、健康目标、字体/动画、按钮文案等，改完即时生效",
-                    13, 0xE6FFFFFF, false);
+                    13, ON_ACCENT, false);
             devSub.setPadding(0, dp(4), 0, dp(12));
             devSub.setLineSpacing(dp(3), 1f);
             devCard.addView(devSub);
@@ -6745,7 +6825,7 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             View devGap = new View(this);
             devBtns.addView(devGap, new LinearLayout.LayoutParams(dp(10), 1));
-            TextView b2 = tv("开发者工具 ›", 14.5f, Color.WHITE, true);
+            TextView b2 = tv("开发者工具 ›", 14.5f, ON_ACCENT, true);
             b2.setGravity(Gravity.CENTER);
             b2.setPadding(0, dp(11), 0, dp(11));
             b2.setBackground(ripple(rounded(0x33FFFFFF, dp(20), 0), 0x33FFFFFF));
@@ -6960,7 +7040,7 @@ public class MainActivity extends Activity {
         TextView verdict = tv(healthOk
                 ? "✓ 提醒健康检查通过：通知、精确闹钟、全屏弹窗都已允许。再用上面的测试提醒锁屏验一次就稳了。"
                 : "⚠ 提醒健康检查未通过：上面有未允许项，点对应行去开启，再用测试提醒验证。",
-                13, healthOk ? GREEN : RED, true);
+                13, healthOk ? GREEN_TEXT : RED_TEXT, true);
         verdict.setBackground(rounded(healthOk ? GREEN_SOFT : RED_SOFT, dp(14), 0));
         verdict.setPadding(dp(14), dp(11), dp(14), dp(11));
         verdict.setLineSpacing(dp(3), 1f);
@@ -7007,7 +7087,7 @@ public class MainActivity extends Activity {
                 || System.currentTimeMillis() - lastBackup > backupDays * 24L * 3600 * 1000);
         if (backupDue) {
             TextView due = tv("⏰ " + (lastBackup == 0 ? "还没备份过" : "距上次备份已超过 " + backupDays + " 天")
-                    + "，建议导出一份备份。", 13, AMBER, true);
+                    + "，建议导出一份备份。", 13, AMBER_TEXT, true);
             due.setBackground(rounded(AMBER_SOFT, dp(14), 0));
             due.setPadding(dp(14), dp(11), dp(14), dp(11));
             LinearLayout.LayoutParams dueLp = new LinearLayout.LayoutParams(
@@ -7124,7 +7204,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 3.1", new View.OnClickListener() {
+                "版本 3.2", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -7134,7 +7214,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v3.1", new View.OnClickListener() {
+                "v3.2", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -7142,7 +7222,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v3.1 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v3.2 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -7607,11 +7687,11 @@ public class MainActivity extends Activity {
                 refresh.run();
             }
         });
-        stepper.addView(minus, new LinearLayout.LayoutParams(dp(72), dp(46)));
-        LinearLayout.LayoutParams inLp = new LinearLayout.LayoutParams(dp(130), dp(46));
+        stepper.addView(minus, new LinearLayout.LayoutParams(dp(72), dp(48)));
+        LinearLayout.LayoutParams inLp = new LinearLayout.LayoutParams(dp(130), dp(48));
         inLp.setMargins(dp(10), 0, dp(10), 0);
         stepper.addView(input, inLp);
-        stepper.addView(plus, new LinearLayout.LayoutParams(dp(72), dp(46)));
+        stepper.addView(plus, new LinearLayout.LayoutParams(dp(72), dp(48)));
         sheet.addView(stepper);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
@@ -7791,9 +7871,10 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(2), dp(11), dp(2), dp(11));
         FrameLayout iconWrap = new FrameLayout(this);
+        int tile = darkenForContrast(iconColor, Color.WHITE, 3.1);
         GradientDrawable iconBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{iconColor, iconColor});
+                new int[]{tile, tile});
         iconBg.setCornerRadius(dp(8));
         iconWrap.setBackground(iconBg);
         ImageView iv = icon(iconRes, Color.WHITE, 17);
@@ -7850,14 +7931,17 @@ public class MainActivity extends Activity {
         knobLp0.setMargins(dp(3), 0, 0, 0);
         knob.setLayoutParams(knobLp0);
         track.setClickable(false);
+        row.setContentDescription(title + "，" + (on ? "已开启" : "已关闭"));
         feedback(row);
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 state[0] = !state[0];
+                row.setContentDescription(title + "，"
+                        + (state[0] ? "已开启" : "已关闭"));
                 style.run();
                 knob.animate().translationX(state[0] ? dp(20) : 0)
-                        .setDuration(dur(220))
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
+                        .setDuration(dur(200))
+                        .setInterpolator(appleEase())
                         .start();
                 callback.onChoice(state[0] ? 1 : 0);
             }
@@ -7896,7 +7980,7 @@ public class MainActivity extends Activity {
         LinearLayout row = setRowBase(iconRes, iconColor, title, sub);
         if (ok != null) {
             row.addView(chipView(ok ? "已允许" : "去开启",
-                    ok ? GREEN_SOFT : AMBER_SOFT, ok ? GREEN : AMBER));
+                    ok ? GREEN_SOFT : AMBER_SOFT, ok ? GREEN_TEXT : AMBER_TEXT));
         }
         ImageView chev = icon(R.drawable.ic_chevron, FAINT, 17);
         LinearLayout.LayoutParams chevLp = new LinearLayout.LayoutParams(dp(17), dp(17));
@@ -8022,11 +8106,11 @@ public class MainActivity extends Activity {
         del.setOrientation(LinearLayout.HORIZONTAL);
         del.setGravity(Gravity.CENTER);
         del.setPadding(dp(18), dp(13), dp(18), dp(13));
-        del.setBackground(ripple(rounded(RED, dp(26), 0), 0x33FFFFFF));
+        del.setBackground(ripple(rounded(darkMode ? RED : RED_TEXT, dp(26), 0), 0x33FFFFFF));
         TextView dt = tv("清除", 15, Color.WHITE, true);
         dt.setPadding(0, 0, 0, 0);
         del.addView(dt);
-        del.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1f));
+        del.setLayoutParams(new LinearLayout.LayoutParams(0, dp(48), 1f));
         del.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 JSONObject r = Store.load(MainActivity.this);
@@ -8052,6 +8136,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v3.2", "设计审计修复：浅色次级文字、主题色按钮与状态标签对比度提升到无障碍标准（深色主按钮改亮色配深字）；小按钮触控区统一至少 48dp；动画统一曲线、退出更快，并跟随系统「移除动画」设置；开关/底栏/选项补读屏状态；数字改等宽不跳动。"},
                 {"v3.1", "今日英雄卡按参考卡重做：紧凑高度，顶部小字（下一件/进行中+时间）+右上白色小药丸（完成/新建），大标题一行不折行（字号随长度自适应），剩余时间大数字倒计时+右侧接下来两件事，底部时间轴改任务块（完成打勾/跳过灰/逾期红/下一件白块描边，块上标首字）+已过段斜纹+接下来事项标签+9/12/15/18/21刻度；浅青渐变加细线波纹纹理有层次；进行中/下一件/已完成/无安排四状态同一紧凑骨架。"},
                 {"v3.0", "侧边栏顶部固定五段「全部/规划/记录/文学/设置」真正生效：点分区只显示该组并同步切换底部栏，抽屉停留不关；点「全部」显示所有分组。今日英雄卡时间条重做：任务时间点标记（完成打勾/跳过灰/逾期红/下一件大圆环）+「现在」指示，无安排不空占。配色整体提亮，英雄卡浅青洗色+深字。新增 HANDOFF.md 交接文档。"},
                 {"v2.9", "侧边栏点分区（规划/记录/文学/设置）只切换底部按钮并高亮分区，停留在侧边栏、当前页面定住不跳；再点具体子模块才关抽屉跳页。「工具」分区改名「设置」（设置/参数/开发/更新），不再与设置重复。展开面板限高（最高占屏 72%）并加关闭按钮，可点外部或下滑关闭，不再占满屏难关。设计系统重构：iOS 系统灰分组背景+白卡、SF 字阶、单一青色强调、卡片圆角 16 无阴影细分隔线、底部栏毛玻璃、侧边栏彩色圆角方图标+chevron、按钮/chip/输入统一圆角。"},
@@ -8160,7 +8245,7 @@ public class MainActivity extends Activity {
         TextView t = tv(title, 15.5f, INK, true);
         t.setPadding(0, 0, 0, 0);
         texts.addView(t);
-        TextView s = tv(sub, 12.5f, ok == null ? MUTED : (ok ? MUTED : RED), false);
+        TextView s = tv(sub, 12.5f, ok == null ? MUTED : (ok ? MUTED : RED_TEXT), false);
         s.setPadding(0, dp(2), 0, 0);
         texts.addView(s);
         row.addView(texts, new LinearLayout.LayoutParams(0,
@@ -8819,8 +8904,10 @@ public class MainActivity extends Activity {
         TextView t = tv("已删除" + (name.isEmpty() ? "" : "「" + name + "」"), 15, INK, false);
         row.addView(t, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView undo = tv("撤销", 15.5f, TEAL, true);
+        TextView undo = tv("撤销", 15.5f, TEAL_DEEP, true);
         undo.setPadding(dp(16), dp(10), dp(16), dp(10));
+        undo.setMinHeight(dp(48));
+        undo.setGravity(Gravity.CENTER);
         undo.setBackground(ripple(rounded(SOFT, dp(18), 0), accentAlpha(0x22)));
         feedback(undo);
         undo.setOnClickListener(new View.OnClickListener() {
@@ -8887,11 +8974,11 @@ public class MainActivity extends Activity {
         del.setOrientation(LinearLayout.HORIZONTAL);
         del.setGravity(Gravity.CENTER);
         del.setPadding(dp(18), dp(13), dp(18), dp(13));
-        del.setBackground(ripple(rounded(RED, dp(26), 0), 0x33FFFFFF));
+        del.setBackground(ripple(rounded(darkMode ? RED : RED_TEXT, dp(26), 0), 0x33FFFFFF));
         TextView dt = tv("删除", 15, Color.WHITE, true);
         dt.setPadding(0, 0, 0, 0);
         del.addView(dt);
-        del.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1f));
+        del.setLayoutParams(new LinearLayout.LayoutParams(0, dp(48), 1f));
         del.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 final JSONObject root = Store.load(MainActivity.this);
@@ -8923,8 +9010,10 @@ public class MainActivity extends Activity {
         TextView t = tv("已删除「" + snapshot.optString("title") + "」", 15, INK, false);
         row.addView(t, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView undo = tv("撤销", 15.5f, TEAL, true);
+        TextView undo = tv("撤销", 15.5f, TEAL_DEEP, true);
         undo.setPadding(dp(16), dp(10), dp(16), dp(10));
+        undo.setMinHeight(dp(48));
+        undo.setGravity(Gravity.CENTER);
         undo.setBackground(ripple(rounded(SOFT, dp(18), 0), accentAlpha(0x22)));
         feedback(undo);
         undo.setOnClickListener(new View.OnClickListener() {
@@ -9183,7 +9272,7 @@ public class MainActivity extends Activity {
                     if (refreshRepeatRef[0] != null) refreshRepeatRef[0].run();
                 }
             });
-            weekdayWrap.addView(holder, new LinearLayout.LayoutParams(0, dp(44), 1f));
+            weekdayWrap.addView(holder, new LinearLayout.LayoutParams(0, dp(48), 1f));
         }
         for (int k = 0; k < 7; k++) styleWeekday(weekdayViews.get(k), selWeekdays.contains(k + 1));
 
@@ -9390,11 +9479,11 @@ public class MainActivity extends Activity {
         save.setOrientation(LinearLayout.HORIZONTAL);
         save.setGravity(Gravity.CENTER);
         save.setPadding(0, dp(16), 0, dp(16));
-        save.setBackground(ripple(rounded(TEAL, dp(14), 0), 0x33FFFFFF));
+        save.setBackground(ripple(rounded(ACCENT_FILL, dp(14), 0), 0x33FFFFFF));
         save.setElevation(0);
-        ImageView saveIcon = icon(R.drawable.ic_check, Color.WHITE, 19);
+        ImageView saveIcon = icon(R.drawable.ic_check, ON_ACCENT, 19);
         save.addView(saveIcon, new LinearLayout.LayoutParams(dp(19), dp(19)));
-        TextView saveText = tv(isNew ? "保存规划" : "保存修改", 16.5f, Color.WHITE, true);
+        TextView saveText = tv(isNew ? "保存规划" : "保存修改", 16.5f, ON_ACCENT, true);
         saveText.setPadding(dp(8), 0, 0, 0);
         save.addView(saveText);
         bottom.addView(save, new LinearLayout.LayoutParams(
@@ -9538,7 +9627,12 @@ public class MainActivity extends Activity {
         row.addView(input, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         FrameLayout remove = new FrameLayout(this);
-        remove.setBackground(ripple(rounded(SOFT2, dp(15), 0), accentAlpha(0x1A)));
+        remove.setContentDescription("删除子任务");
+        FrameLayout removeCircle = new FrameLayout(this);
+        removeCircle.setBackground(rounded(SOFT2, dp(15), 0));
+        FrameLayout.LayoutParams rcLp = new FrameLayout.LayoutParams(dp(30), dp(30));
+        rcLp.gravity = Gravity.CENTER;
+        remove.addView(removeCircle, rcLp);
         ImageView removeIcon = icon(R.drawable.ic_close, FAINT, 14);
         FrameLayout.LayoutParams riLp = new FrameLayout.LayoutParams(dp(14), dp(14));
         riLp.gravity = Gravity.CENTER;
@@ -9550,7 +9644,7 @@ public class MainActivity extends Activity {
                 inputs.remove(input);
             }
         });
-        row.addView(remove, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        row.addView(remove, new LinearLayout.LayoutParams(dp(48), dp(48)));
         list.addView(row);
         inputs.add(input);
         return input;
@@ -9739,11 +9833,11 @@ public class MainActivity extends Activity {
         startBtn.setOrientation(LinearLayout.HORIZONTAL);
         startBtn.setGravity(Gravity.CENTER);
         startBtn.setPadding(0, dp(16), 0, dp(16));
-        startBtn.setBackground(ripple(rounded(TEAL, dp(14), 0), 0x33FFFFFF));
+        startBtn.setBackground(ripple(rounded(ACCENT_FILL, dp(14), 0), 0x33FFFFFF));
         startBtn.setElevation(0);
-        ImageView startIcon = icon(R.drawable.ic_bell, Color.WHITE, 19);
+        ImageView startIcon = icon(R.drawable.ic_bell, ON_ACCENT, 19);
         startBtn.addView(startIcon, new LinearLayout.LayoutParams(dp(19), dp(19)));
-        TextView startTextView = tv("开始提醒", 16.5f, Color.WHITE, true);
+        TextView startTextView = tv("开始提醒", 16.5f, ON_ACCENT, true);
         startTextView.setPadding(dp(8), 0, 0, 0);
         startBtn.addView(startTextView);
         LinearLayout.LayoutParams startBtnLp = new LinearLayout.LayoutParams(
@@ -9851,19 +9945,26 @@ public class MainActivity extends Activity {
     /** Press feedback: subtle scale-down + light haptic tick. Keeps click/ripple. */
     private void feedback(final View v) {
         if (v == null) return;
+        v.setFocusable(true);
         v.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View view, MotionEvent e) {
                 int action = e.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
                     view.animate().cancel();
+                    // Interrupt safety: if this view was still in its entrance
+                    // tween (alpha/translation), cancel() would freeze it
+                    // translucent/offset. Snap to the resting state first;
+                    // press scale then animates from the current scale.
+                    view.setAlpha(1f);
+                    view.setTranslationX(0);
+                    view.setTranslationY(0);
                     view.animate().scaleX(0.975f).scaleY(0.975f).setDuration(dur(100))
                             .setInterpolator(appleEase()).start();
                     view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                 } else if (action == MotionEvent.ACTION_UP
                         || action == MotionEvent.ACTION_CANCEL) {
                     view.animate().cancel();
-                    view.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                            .translationX(0).translationY(0).setDuration(dur(200))
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(dur(160))
                             .setInterpolator(appleEase()).start();
                 }
                 return false;
@@ -9982,7 +10083,8 @@ public class MainActivity extends Activity {
                 root.animate().translationX(dir * dp(6)).setDuration(dur(70))
                         .withEndAction(new Runnable() {
                             @Override public void run() {
-                                root.animate().translationX(0).setDuration(dur(120)).start();
+                                root.animate().translationX(0).setDuration(dur(120))
+                                        .setInterpolator(appleEase()).start();
                             }
                         }).start();
                 return;
@@ -10038,10 +10140,11 @@ public class MainActivity extends Activity {
                 grid.setAlpha(0.15f);
                 grid.setTranslationX(dir * dp(40));
                 grid.animate().alpha(1f).translationX(0).setDuration(dur(260))
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                        .setInterpolator(appleEase())
                         .start();
                 title.setAlpha(0.3f);
-                title.animate().alpha(1f).setDuration(dur(220)).start();
+                title.animate().alpha(1f).setDuration(dur(220))
+                        .setInterpolator(appleEase()).start();
             }
         }
     }
@@ -10102,7 +10205,7 @@ public class MainActivity extends Activity {
         monthTitleWrap.setBackground(ripple(rounded(SOFT2, dp(16), 0), accentAlpha(0x14)));
         feedback(monthTitleWrap);
         monthTitleWrap.addView(monthTitle);
-        TextView caret = tv(" ▾", 14, TEAL, true);
+        TextView caret = tv(" ▾", 14, TEAL_DEEP, true);
         caret.setPadding(0, 0, 0, 0);
         monthTitleWrap.addView(caret);
         monthTitleWrap.setContentDescription("选择年份和月份");
@@ -10144,7 +10247,7 @@ public class MainActivity extends Activity {
                 show.setAlpha(0f);
                 show.setTranslationY(dp(10));
                 show.animate().alpha(1f).translationY(0).setDuration(dur(240))
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                        .setInterpolator(appleEase())
                         .start();
                 if (yearPanelOpen[0] && pagerRef[0] != null) {
                     pagerRef[0].setYear(shownMonth.get(Calendar.YEAR));
@@ -10178,7 +10281,7 @@ public class MainActivity extends Activity {
                         gridWrap.setAlpha(0f);
                         gridWrap.setTranslationY(dp(10));
                         gridWrap.animate().alpha(1f).translationY(0).setDuration(dur(240))
-                                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                                .setInterpolator(appleEase())
                                 .start();
                         refreshRef[0].run();
                     }
@@ -10255,7 +10358,7 @@ public class MainActivity extends Activity {
                 String[] wk = weekStart == 1 ? wkMon : wkSun;
                 for (int i = 0; i < 7; i++) {
                     boolean weekend = weekStart == 1 ? i >= 5 : (i == 0 || i == 6);
-                    TextView t = tv(wk[i], 12, weekend ? RED : FAINT, true);
+                    TextView t = tv(wk[i], 12, weekend ? RED_TEXT : FAINT, true);
                     t.setGravity(Gravity.CENTER);
                     t.setPadding(0, dp(6), 0, dp(4));
                     weekHeader.addView(t, new LinearLayout.LayoutParams(0,
@@ -10285,14 +10388,14 @@ public class MainActivity extends Activity {
                         boolean isSelected = dayStart == selDay[0];
                         FrameLayout cellWrap = new FrameLayout(MainActivity.this);
                         TextView num = tv(String.valueOf(dayCal.get(Calendar.DAY_OF_MONTH)),
-                                15, isSelected ? Color.WHITE
+                                15, isSelected ? ON_ACCENT
                                         : !inMonth ? FAINT
                                         : isToday ? TEAL_DEEP : INK,
                                 isToday || isSelected);
                         num.setGravity(Gravity.CENTER);
                         num.setPadding(0, 0, 0, 0);
                         if (isSelected) {
-                            num.setBackground(rounded(TEAL, dp(16), 0));
+                            num.setBackground(rounded(ACCENT_FILL, dp(16), 0));
                             num.setElevation(dp(3));
                         } else if (isToday) {
                             GradientDrawable ring = new GradientDrawable();
@@ -10329,7 +10432,7 @@ public class MainActivity extends Activity {
                     gridWrap.setAlpha(0.2f);
                     gridWrap.setTranslationX((Integer) dirTag * dp(32));
                     gridWrap.animate().alpha(1f).translationX(0).setDuration(dur(260))
-                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                            .setInterpolator(appleEase())
                             .start();
                 }
             }
@@ -10499,13 +10602,22 @@ public class MainActivity extends Activity {
 
         private void animateTo(final float target) {
             cancelAnim();
+            final int durationMs = dur(240);
+            if (durationMs == 0) {
+                // Reduced motion: settle instantly, no travelling numbers.
+                scrollPos = target;
+                notifyIfChanged();
+                if (onChange != null) onChange.run();
+                invalidate();
+                return;
+            }
             animTarget = target;
             final float start = scrollPos;
             final long startTime = System.currentTimeMillis();
             animRunnable = new Runnable() {
                 @Override public void run() {
                     float t = Math.min(1f,
-                            (System.currentTimeMillis() - startTime) / 240f);
+                            (System.currentTimeMillis() - startTime) / (float) durationMs);
                     float eased = 1f - (1f - t) * (1f - t) * (1f - t);
                     scrollPos = start + (target - start) * eased;
                     notifyIfChanged();
@@ -10524,6 +10636,10 @@ public class MainActivity extends Activity {
         }
 
         private void fling(float velocity) {
+            if (dur(240) == 0) {
+                animateTo(Math.round(scrollPos));
+                return;
+            }
             cancelAnim();
             animTarget = Float.NaN;
             final float[] vel = {velocity};
@@ -10541,6 +10657,12 @@ public class MainActivity extends Activity {
                 }
             };
             post(animRunnable);
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            // Stop the frame loop when the sheet goes away (no off-screen work).
+            cancelAnim();
+            super.onDetachedFromWindow();
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
@@ -10851,7 +10973,7 @@ public class MainActivity extends Activity {
                     }
                 }
             });
-            weekdayRow.addView(holder, new LinearLayout.LayoutParams(0, dp(44), 1f));
+            weekdayRow.addView(holder, new LinearLayout.LayoutParams(0, dp(48), 1f));
         }
         for (int k = 0; k < 7; k++) {
             styleWeekday(weekdayViews.get(k), selDaysOfWeek.contains(k + 1));
@@ -10950,13 +11072,13 @@ public class MainActivity extends Activity {
         head.addView(handle, handleLp);
         TextView close = tv("\u2715", 15, MUTED, true);
         close.setGravity(Gravity.CENTER);
-        close.setBackground(ripple(rounded(SOFT2, dp(16), 0), accentAlpha(0x14)));
+        close.setBackground(ripple(rounded(SOFT2, dp(24), 0), accentAlpha(0x14)));
         close.setContentDescription("关闭");
         feedback(close);
         close.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dismissSheet(dialog, sheet); }
         });
-        FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(dp(44), dp(44));
+        FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(dp(48), dp(48));
         closeLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
         head.addView(close, closeLp);
         head.setOnTouchListener(new View.OnTouchListener() {
@@ -10964,6 +11086,15 @@ public class MainActivity extends Activity {
             @Override public boolean onTouch(View v, MotionEvent ev) {
                 if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
                     downY = ev.getRawY();
+                    // Grabbing mid-entrance: stop the slide-in tween and snap
+                    // to rest so the drag (1:1 from dy=0) does not fight it.
+                    View host = (View) sheet.getParent();
+                    if (host != null && host.getParent() instanceof View) {
+                        View outer = (View) host.getParent();
+                        outer.animate().cancel();
+                        outer.setAlpha(1f);
+                        outer.setTranslationY(0);
+                    }
                     return true;
                 }
                 if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
@@ -10990,7 +11121,7 @@ public class MainActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams headLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         headLp.setMargins(0, 0, 0, dp(4));
         sheet.addView(head, headLp);
         return sheet;
@@ -11066,7 +11197,7 @@ public class MainActivity extends Activity {
         dialog.show();
         outer.setTranslationY(dp(56));
         outer.setAlpha(0.4f);
-        outer.animate().translationY(0).alpha(1f).setDuration(dur(360))
+        outer.animate().translationY(0).alpha(1f).setDuration(dur(320))
                 .setInterpolator(appleEase())
                 .start();
     }
@@ -11131,12 +11262,16 @@ public class MainActivity extends Activity {
         t.setTypeface(bold ? Typeface.create("sans-serif-medium", Typeface.BOLD)
                 : Typeface.DEFAULT);
         if (sizeSp >= 20) t.setLetterSpacing(-0.015f); // SF Display tracking
+        t.setFontFeatureSettings("tnum"); // tabular figures: timers don't jitter
         t.setPadding(0, dp(2), 0, dp(2));
         return t;
     }
 
     private ImageView icon(int resId, int tint, int sizeDp) {
         ImageView iv = new ImageView(this);
+        // decorative: every icon sits beside text or inside a labelled
+        // container, so keep it out of the accessibility tree
+        iv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         Drawable d = getResources().getDrawable(resId, getTheme()).mutate();
         d.setTint(tint);
         iv.setImageDrawable(d);
@@ -11255,16 +11390,16 @@ public class MainActivity extends Activity {
         btn.setGravity(Gravity.CENTER);
         btn.setPadding(dp(8), 0, dp(8), 0);
         if (primary) {
-            btn.setBackground(ripple(rounded(TEAL, dp(12), 0), 0x33FFFFFF));
+            btn.setBackground(ripple(rounded(ACCENT_FILL, dp(12), 0), 0x33FFFFFF));
             btn.setElevation(0);
         } else {
             btn.setBackground(ripple(rounded(SOFT2, dp(12), 0), accentAlpha(0x1A)));
         }
         if (iconRes != 0) {
-            ImageView iv = icon(iconRes, primary ? Color.WHITE : TEAL_DEEP, 15);
+            ImageView iv = icon(iconRes, primary ? ON_ACCENT : TEAL_DEEP, 15);
             btn.addView(iv, new LinearLayout.LayoutParams(dp(15), dp(15)));
         }
-        TextView t = tv(text, 14, primary ? Color.WHITE : TEAL_DEEP, true);
+        TextView t = tv(text, 14, primary ? ON_ACCENT : TEAL_DEEP, true);
         t.setPadding(iconRes != 0 ? dp(5) : 0, 0, 0, 0);
         t.setSingleLine(true);
         t.setMaxLines(1);
@@ -11311,9 +11446,11 @@ public class MainActivity extends Activity {
     private EditText modernInput(String hint, String value, float sizeSp, boolean bold) {
         EditText e = new EditText(this);
         e.setHint(hint);
-        e.setHintTextColor(FAINT);
+        e.setHintTextColor(MUTED);
         e.setText(value == null ? "" : value);
-        e.setTextSize(sizeSp);
+        e.setTextSize(sizeSp * fontScalePct / 100f);
+        e.setMinHeight(dp(48));
+        e.setFontFeatureSettings("tnum");
         e.setTextColor(INK);
         if (bold) e.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         e.setBackground(rounded(SOFT2, dp(10), 0));
@@ -11341,6 +11478,7 @@ public class MainActivity extends Activity {
         chip.setGravity(Gravity.CENTER);
         chip.setSingleLine(true);
         chip.setPadding(dp(6), dp(10), dp(6), dp(10));
+        chip.setMinHeight(dp(48));
         styleSelectChip(chip, selected);
         feedback(chip);
         return chip;
@@ -11349,15 +11487,18 @@ public class MainActivity extends Activity {
     private void styleSelectChip(TextView chip, boolean selected) {
         Object prev = chip.getTag();
         chip.setTag(selected);
+        chip.setSelected(selected);
+        if (Build.VERSION.SDK_INT >= 30)
+            chip.setStateDescription(selected ? "已选中" : null);
         if (selected && prev != null && !Boolean.TRUE.equals(prev)) {
-            chip.setScaleX(0.9f); chip.setScaleY(0.9f);
-            chip.animate().scaleX(1f).scaleY(1f).setDuration(dur(220))
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
+            chip.setScaleX(0.95f); chip.setScaleY(0.95f);
+            chip.animate().scaleX(1f).scaleY(1f).setDuration(dur(180))
+                    .setInterpolator(appleEase())
                     .start();
         }
         if (selected) {
-            chip.setBackground(ripple(rounded(TEAL, dp(10), 0), 0x33FFFFFF));
-            chip.setTextColor(Color.WHITE);
+            chip.setBackground(ripple(rounded(ACCENT_FILL, dp(10), 0), 0x33FFFFFF));
+            chip.setTextColor(ON_ACCENT);
             chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             chip.setElevation(0);
         } else {
@@ -11370,8 +11511,8 @@ public class MainActivity extends Activity {
 
     private void styleWeekday(TextView circle, boolean selected) {
         if (selected) {
-            circle.setBackground(ripple(rounded(TEAL, dp(20), 0), 0x33FFFFFF));
-            circle.setTextColor(Color.WHITE);
+            circle.setBackground(ripple(rounded(ACCENT_FILL, dp(20), 0), 0x33FFFFFF));
+            circle.setTextColor(ON_ACCENT);
             circle.setElevation(0);
         } else {
             circle.setBackground(ripple(rounded(SOFT2, dp(16), 0), accentAlpha(0x1A)));
@@ -11397,13 +11538,14 @@ public class MainActivity extends Activity {
 
     private View stepButton(String glyph, View.OnClickListener listener) {
         FrameLayout btn = new FrameLayout(this);
-        btn.setBackground(ripple(rounded(SOFT, dp(19), 0), accentAlpha(0x1A)));
+        btn.setBackground(ripple(rounded(SOFT, dp(24), 0), accentAlpha(0x1A)));
+        btn.setContentDescription("＋".equals(glyph) ? "增加" : "减少");
         TextView t = tv(glyph, 19, TEAL_DEEP, true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, 0, 0, dp(2));
         btn.addView(t, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        btn.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(38)));
+        btn.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
         feedback(btn);
         btn.setOnClickListener(listener);
         return btn;

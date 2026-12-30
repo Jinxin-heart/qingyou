@@ -1,9 +1,9 @@
-# 青悠记设计系统（v2.9 重构，v3.0 提亮）
+# 青悠记设计系统（v2.9 重构，v3.0 提亮，v3.2 对比度审计）
 
 Reading: 个人规划提醒 App，单人高频使用，Android 原生；iOS 式安静系统感 + 青色身份色。参考 Apple HIG、iOS 设置/提醒事项/日历/时钟、Things 3（留白与排版分级）、Telegram（设置分组行）。Boldness 只花在今日英雄卡，其余安静。
 
 ## 设计令牌
-- 颜色（HIG 系统色）：浅色 BG #F2F2F7（secondarySystemBackground）、卡 #FFFFFF、INK #1D1D1F、MUTED #636366、FAINT #8E8E93、SOFT2 #E9E9EB（systemGray5 填充）、LINE rgba(60,60,67,.2) 分隔线；深色 BG #000000、卡 #1C1C1E、SOFT2 #2C2C2E、INK #FFFFFF、MUTED #AEAEB2、分隔线 rgba(84,84,88,.4)。单一强调色青（用户可换 accent），SOFT=强调色 12% 透明。禁止青色染色表面。
+- 颜色（HIG 系统色）：浅色 BG #F2F2F7（secondarySystemBackground）、卡 #FFFFFF、INK #1D1D1F、MUTED #636366、FAINT #6E6E73（v3.2：原 #8E8E93 在白卡仅 3.3:1）、SOFT2 #E9E9EB（systemGray5 填充）、LINE rgba(60,60,67,.2) 分隔线；深色 BG #000000、卡 #1C1C1E、SOFT2 #2C2C2E、INK #FFFFFF、MUTED #AEAEB2、分隔线 rgba(84,84,88,.4)。单一强调色青（用户可换 accent），SOFT=强调色 12% 透明。禁止青色染色表面。
 - 字阶（SF Pro）：LargeTitle 34 / Title1 28 / Title2 22 / Title3 20 / Headline·Body 17 / Callout 16 / Subhead 15 / Footnote 13 / Caption 12 / Caption2 11；计时时钟 48 例外。`tv()` 吸附档位，大标题负字距。字体大小设置可调。
 - 间距：4/8 网格；页面边距 16，卡内边距 16，分组标题（Footnote 次级色）上 24 下 8 左缩进 16。
 - 圆角：卡片 16、按钮/chip 10–12、输入 10、sheet 20、底栏 28、图标方块 8、英雄卡 20。嵌套同心。
@@ -30,3 +30,5 @@ Android 系统返回/边缘滑开抽屉/底部面板；深色一等公民；横�
 - v3.0：英雄卡浅青洗色渐变（tint 强调色 66–82% 向白）+ 深色文字，配色整体浅、清透，不要深色大块；时间条任务点：完成=青色实心打勾、跳过=灰空心、逾期=红、下一件=大圆环、后续=白点青环，带「现在」指示。侧边栏顶部固定五段：全部/规划/记录/文学/设置，点分区过滤列表。
 
 - 大气留白（v3.0）：页面边距 20、抽屉边距 20/行高 ≥60/组间距 28、五段控件高 48；宁可少放，不臃肿紧缩。
+
+- v3.2 对比度令牌：ACCENT_FILL（主题色自动加深至白字 ≥5.2:1，亮青 TEAL 只作英雄卡/图形/大面积）+ ON_ACCENT（浅色白、深色近黑配亮填充）；AMBER/GREEN/RED_TEXT 为软底标签专用文字色（≥4.5:1），vivid 原色只作圆点/填充；彩色图标方块自动加深至白图标 ≥3.1:1。触控区 ≥48dp（视觉可小于热区）；动效统一 cubic-bezier(.32,.72,0,1)，进 300–320/退 200–220/按压 100/释放 160ms，跟随系统移除动画。
