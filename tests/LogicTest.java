@@ -129,6 +129,70 @@ public class LogicTest {
         Store.rememberTimingTag(tr, "练字");
         check("timingTags custom first", "练字".equals(Store.timingTags(tr).get(0)));
         check("timingTags defaults present", Store.timingTags(tr).contains("写小说"));
+        // v2.0 modules
+        JSONObject vr = new JSONObject();
+        JSONObject habit = new JSONObject().put("id","h1").put("title","早睡").put("weeklyTarget",7).put("checks", new JSONArray());
+        check("habit unchecked", !Store.habitCheckedOn(habit, due));
+        check("habit toggle on", Store.toggleHabitCheck(habit, due) && Store.habitCheckedOn(habit, due));
+        Store.toggleHabitCheck(habit, due - 86400000L);
+        Store.toggleHabitCheck(habit, due - 2L*86400000);
+        check("habit streak 3", Store.habitStreak(habit, due) == 3);
+        check("habit toggle off today", !Store.toggleHabitCheck(habit, due));
+        check("habit streak from yesterday 2", Store.habitStreak(habit, due) == 2);
+        check("habit checks range", Store.habitChecksInRange(habit, due - 6L*86400000, due + 1) == 2);
+        check("habit rate30 >0", Store.habitRate30(habit, due) > 0);
+        JSONArray ex = new JSONArray();
+        ex.put(new JSONObject().put("id","e1").put("at",due).put("kind","expense").put("cents",3550).put("category","餐饮"));
+        ex.put(new JSONObject().put("id","e2").put("at",due).put("kind","expense").put("cents",1000).put("category","交通"));
+        ex.put(new JSONObject().put("id","e3").put("at",due).put("kind","income").put("cents",500000).put("category","其他"));
+        ex.put(new JSONObject().put("id","e4").put("at",due-40L*86400000).put("kind","expense").put("cents",9999).put("category","餐饮"));
+        vr.put("expenses", ex);
+        long[] mt = Store.expenseMonthTotals(vr, due);
+        check("expense month out", mt[0] == 4550);
+        check("expense month in", mt[1] == 500000);
+        check("expense by category", Store.expenseByCategory(vr, due).get("餐饮") == 3550L);
+        JSONArray cds = new JSONArray();
+        cds.put(new JSONObject().put("id","c1").put("title","考试").put("date",due+10L*86400000).put("pinned",false));
+        cds.put(new JSONObject().put("id","c2").put("title","生日").put("date",due+30L*86400000).put("pinned",true));
+        vr.put("countdowns", cds);
+        check("countdown pinned first", "c2".equals(Store.sortedCountdowns(vr).get(0).optString("id")));
+        check("pinnedCountdown", "c2".equals(Store.pinnedCountdown(vr).optString("id")));
+        check("activePomodoro null", Store.activePomodoro(vr) == null);
+        vr.put("activePomodoro", new JSONObject().put("phase","focus").put("startedAt",due));
+        check("activePomodoro restored", Store.activePomodoro(vr) != null);
+        // v2.1: new plan today must appear in today schedule; params + labels
+        JSONObject sr = new JSONObject();
+        long nowMs = System.currentTimeMillis();
+        JSONArray sPlans = new JSONArray();
+        sPlans.put(new JSONObject().put("id","today1").put("title","新建当天规划")
+                .put("due", nowMs + 5L*60000).put("repeat","once"));
+        sPlans.put(new JSONObject().put("id","overdue1").put("title","今天已过期")
+                .put("due", Store.startOfDay(nowMs) + 3600000).put("repeat","daily"));
+        sPlans.put(new JSONObject().put("id","tmr1").put("title","明天规划")
+                .put("due", Store.startOfDay(nowMs) + 86400000L + 9L*3600000).put("repeat","once"));
+        sPlans.put(new JSONObject().put("id","skip1").put("title","已跳过")
+                .put("due", nowMs + 3600000).put("repeat","once").put("state", Store.ST_SKIPPED));
+        sr.put("plans", sPlans);
+        java.util.List<JSONObject> focus = Store.todayFocusList(sr, nowMs, 5);
+        boolean hasToday = false, hasOverdue = false, hasSkip = false;
+        for (JSONObject fp : focus) {
+            if ("today1".equals(fp.optString("id"))) hasToday = true;
+            if ("overdue1".equals(fp.optString("id"))) hasOverdue = true;
+            if ("skip1".equals(fp.optString("id"))) hasSkip = true;
+        }
+        check("new today plan in focus list", hasToday);
+        check("overdue today plan in focus list", hasOverdue);
+        check("skipped excluded from focus", !hasSkip);
+        check("plansOnDay today has new plan",
+                Store.plansOnDay(sr, Store.startOfDay(nowMs)).size() == 2);
+        check("plansOnDay tomorrow", Store.plansOnDay(sr,
+                Store.startOfDay(nowMs) + 86400000L).size() == 1);
+        JSONObject pst = new JSONObject().put("fontScale", 999).put("labelDo", "冲");
+        check("paramInt clamp", Store.paramInt(pst, "fontScale", 100, 85, 130) == 130);
+        check("paramInt default", Store.paramInt(pst, "animSpeed", 100, 50, 200) == 100);
+        check("label custom", "冲".equals(Store.labelDo(pst)));
+        check("label defaults", "晚点提醒我".equals(Store.labelSnooze(pst))
+                && "今天跳过".equals(Store.labelSkip(new JSONObject())));
         System.out.println("RESULT pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);
     }

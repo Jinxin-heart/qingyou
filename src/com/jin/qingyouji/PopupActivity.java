@@ -55,7 +55,7 @@ public class PopupActivity extends Activity {
         String detail = "";
         if ("test".equals(type)) {
             title = "测试提醒";
-            detail = "提醒链路正常：闹钟触发、通知和弹窗都到了。\n点「做」或「今日不做」关闭，点「晚点做」1 分钟后再测一次。";
+            detail = "提醒链路正常：闹钟触发、通知和弹窗都到了。\n点「" + Store.labelDo(settings) + "」或「" + Store.labelSkip(settings) + "」关闭，点「" + Store.labelSnooze(settings) + "」1 分钟后再测一次。";
         } else if ("timer".equals(type)) {
             JSONObject t = Store.findTimer(root, id);
             if (t != null) {
@@ -150,7 +150,7 @@ public class PopupActivity extends Activity {
         detailView.setPadding(0, 0, 0, dp(24));
         card.addView(detailView);
 
-        card.addView(makeButton("做", true, new View.OnClickListener() {
+        card.addView(makeButton(Store.labelDo(settings), true, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if ("test".equals(type)) Scheduler.cancelTest(PopupActivity.this);
@@ -162,7 +162,7 @@ public class PopupActivity extends Activity {
                 finish();
             }
         }));
-        card.addView(makeButton("晚点做 · " + snoozeMin + " 分钟后提醒", false,
+        card.addView(makeButton(Store.labelSnooze(settings) + " · " + snoozeMin + " 分钟", false,
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -178,14 +178,14 @@ public class PopupActivity extends Activity {
                         finish();
                     }
                 }));
-        card.addView(makeButton("今日不做", false, new View.OnClickListener() {
+        card.addView(makeButton(Store.labelSkip(settings), false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if ("test".equals(type)) Scheduler.cancelTest(PopupActivity.this);
                 else if ("timer".equals(type)) Scheduler.skipTimer(PopupActivity.this, id);
                 else Scheduler.skipPlan(PopupActivity.this, id);
                 Toast.makeText(PopupActivity.this,
-                        "test".equals(type) ? "测试已关闭" : "今天先跳过，已记为今日不做",
+                        "test".equals(type) ? "测试已关闭" : "好，今天跳过它",
                         Toast.LENGTH_SHORT).show();
                 finish();
             }
@@ -214,8 +214,9 @@ public class PopupActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        // Must pick 做 / 晚点做 / 今日不做 — no silent dismissal.
-        Toast.makeText(this, "请选择：做、晚点做，或今日不做", Toast.LENGTH_SHORT).show();
+        // Must pick an action — no silent dismissal.
+        JSONObject st = Store.settings(Store.load(this));
+        Toast.makeText(this, "请选择：" + Store.labelDo(st) + "、" + Store.labelSnooze(st) + "，或" + Store.labelSkip(st), Toast.LENGTH_SHORT).show();
     }
 
     private TextView makeButton(String text, boolean primary, View.OnClickListener listener) {

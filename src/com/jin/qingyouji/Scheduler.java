@@ -209,7 +209,7 @@ public final class Scheduler {
     }
 
     /**
-     * 今日不做: skip this occurrence only. History records skipped; recurring
+     * 今天跳过: skip this occurrence only. History records skipped; recurring
      * advances to next occurrence; one-time stays visible with state=skipped.
      */
     public static void skipPlan(Context ctx, String id) {
@@ -331,7 +331,7 @@ public final class Scheduler {
         WidgetProvider.updateAll(ctx);
     }
 
-    /** 今日不做 for a short timer: repeating jumps to tomorrow's window; one-shot stays skipped. */
+    /** 今天跳过 for a short timer: repeating jumps to tomorrow's window; one-shot stays skipped. */
     public static void skipTimer(Context ctx, String id) {
         JSONObject root = Store.load(ctx);
         JSONObject t = Store.findTimer(root, id);
@@ -658,10 +658,11 @@ public final class Scheduler {
             PendingIntent skipPi = PendingIntent.getBroadcast(ctx,
                     requestCode(type, id, "skipaction"), skip,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            b.addAction(new Notification.Action.Builder(null, "做", completePi).build());
+            JSONObject lblSettings = Store.settings(Store.load(ctx));
+            b.addAction(new Notification.Action.Builder(null, Store.labelDo(lblSettings), completePi).build());
             b.addAction(new Notification.Action.Builder(null,
-                    "晚点做·" + snoozeMin + "分钟", snoozePi).build());
-            b.addAction(new Notification.Action.Builder(null, "今日不做", skipPi).build());
+                    Store.labelSnooze(lblSettings) + "·" + snoozeMin + "分钟", snoozePi).build());
+            b.addAction(new Notification.Action.Builder(null, Store.labelSkip(lblSettings), skipPi).build());
         }
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {

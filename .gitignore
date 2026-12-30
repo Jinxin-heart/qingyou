@@ -4,3 +4,4 @@ build/
 *.apk
 *.muse-github-snapshot-sync.json
 tests/json.jar
+build-*/

@@ -76,6 +76,11 @@ public final class Store {
             if (!root.has("courses")) root.put("courses", new JSONArray());
             if (!root.has("diary")) root.put("diary", new JSONArray());
             if (!root.has("timings")) root.put("timings", new JSONArray());
+            if (!root.has("habits")) root.put("habits", new JSONArray());
+            if (!root.has("expenses")) root.put("expenses", new JSONArray());
+            if (!root.has("countdowns")) root.put("countdowns", new JSONArray());
+            if (!root.has("notes")) root.put("notes", new JSONArray());
+            if (!root.has("activePomodoro") || !(root.opt("activePomodoro") instanceof JSONObject)) root.put("activePomodoro", new JSONObject());
             if (!root.has("activeTimer") || !(root.opt("activeTimer") instanceof JSONObject)) root.put("activeTimer", new JSONObject());
             if (!root.has("version")) root.put("version", 1);
             if (!root.has("settings") || !(root.opt("settings") instanceof JSONObject)) {
@@ -129,6 +134,27 @@ public final class Store {
             {0xFFD97A16, 0xFFB45F0E, 0xFFF59E2E},
             {0xFFD14D6B, 0xFFAC3753, 0xFFF0718F},
     };
+
+    // ---------- parameters (parameter center; defaults = normal flavor) ----------
+    public static int paramInt(JSONObject s, String key, int def, int min, int max) {
+        int v = s == null ? def : s.optInt(key, def);
+        return Math.max(min, Math.min(max, v));
+    }
+
+    public static String labelDo(JSONObject s) {
+        String v = s == null ? "" : s.optString("labelDo", "").trim();
+        return v.isEmpty() ? "现在去做" : v;
+    }
+
+    public static String labelSnooze(JSONObject s) {
+        String v = s == null ? "" : s.optString("labelSnooze", "").trim();
+        return v.isEmpty() ? "晚点提醒我" : v;
+    }
+
+    public static String labelSkip(JSONObject s) {
+        String v = s == null ? "" : s.optString("labelSkip", "").trim();
+        return v.isEmpty() ? "今天跳过" : v;
+    }
 
     public static JSONObject settings(JSONObject root) {
         JSONObject s = root.optJSONObject("settings");
@@ -200,6 +226,38 @@ public final class Store {
             JSONObject o = a.optJSONObject(i);
             if (o != null && id.equals(o.optString("id"))) a.remove(i);
         }
+    }
+
+    /** Pending (not skipped) plans due on the given day, time-ordered. */
+    public static List<JSONObject> plansOnDay(JSONObject root, long dayStart) {
+        List<JSONObject> out = new ArrayList<>();
+        long dayEnd = dayStart + 24L * 3600 * 1000;
+        for (JSONObject plan : sortedPlans(root)) {
+            if (isSkippedState(plan)) continue;
+            long due = plan.optLong("due");
+            if (due >= dayStart && due < dayEnd) out.add(plan);
+        }
+        return out;
+    }
+
+    /**
+     * Today focus list: every pending plan due before end of today (incl.
+     * overdue), filled up to focusCount with upcoming plans.
+     */
+    public static List<JSONObject> todayFocusList(JSONObject root, long now, int focusCount) {
+        long endToday = startOfDay(now) + 24L * 3600 * 1000;
+        List<JSONObject> focus = new ArrayList<>();
+        List<JSONObject> upcoming = new ArrayList<>();
+        for (JSONObject plan : sortedPlans(root)) {
+            if (isSkippedState(plan)) continue;
+            if (plan.optLong("due") < endToday) focus.add(plan);
+            else upcoming.add(plan);
+        }
+        for (JSONObject plan : upcoming) {
+            if (focus.size() >= focusCount) break;
+            focus.add(plan);
+        }
+        return focus;
     }
 
     public static List<JSONObject> sortedPlans(JSONObject root) {
@@ -649,5 +707,130 @@ public final class Store {
             }
             s.put("timingTags", out);
         } catch (JSONException ignored) {}
+    }
+
+    // ---------- v2.0 life-OS modules (habits / money / countdown / notes / pomodoro) ----------
+    public static JSONArray habits(JSONObject root) {
+        JSONArray a = root.optJSONArray("habits"); return a == null ? new JSONArray() : a;
+    }
+    public static JSONArray expenses(JSONObject root) {
+        JSONArray a = root.optJSONArray("expenses"); return a == null ? new JSONArray() : a;
+    }
+    public static JSONArray countdowns(JSONObject root) {
+        JSONArray a = root.optJSONArray("countdowns"); return a == null ? new JSONArray() : a;
+    }
+    public static JSONArray notes(JSONObject root) {
+        JSONArray a = root.optJSONArray("notes"); return a == null ? new JSONArray() : a;
+    }
+    public static JSONObject activePomodoro(JSONObject root) {
+        JSONObject a = root.optJSONObject("activePomodoro");
+        return (a == null || a.optLong("startedAt") <= 0) ? null : a;
+    }
+    public static boolean habitCheckedOn(JSONObject habit, long millis) {
+        long day = startOfDay(millis);
+        JSONArray checks = habit == null ? null : habit.optJSONArray("checks");
+        if (checks == null) return false;
+        for (int i = 0; i < checks.length(); i++)
+            if (startOfDay(checks.optLong(i)) == day) return true;
+        return false;
+    }
+    /** Toggle check-in for a day; returns new state. Caller saves. */
+    public static boolean toggleHabitCheck(JSONObject habit, long millis) {
+        long day = startOfDay(millis);
+        JSONArray checks = habit.optJSONArray("checks");
+        if (checks == null) { checks = new JSONArray(); try { habit.put("checks", checks); } catch (JSONException ignored) {} }
+        for (int i = checks.length() - 1; i >= 0; i--) {
+            if (startOfDay(checks.optLong(i)) == day) { checks.remove(i); return false; }
+        }
+        checks.put(day);
+        return true;
+    }
+    /** Consecutive-day streak ending today (or yesterday if today not yet checked). */
+    public static int habitStreak(JSONObject habit, long nowMillis) {
+        long day = startOfDay(nowMillis);
+        if (!habitCheckedOn(habit, day)) day -= 24L * 3600 * 1000;
+        int streak = 0;
+        while (habitCheckedOn(habit, day)) { streak++; day -= 24L * 3600 * 1000; }
+        return streak;
+    }
+    public static int habitChecksInRange(JSONObject habit, long fromMillis, long toMillis) {
+        JSONArray checks = habit == null ? null : habit.optJSONArray("checks");
+        if (checks == null) return 0;
+        int n = 0;
+        for (int i = 0; i < checks.length(); i++) {
+            long d = startOfDay(checks.optLong(i));
+            if (d >= startOfDay(fromMillis) && d < toMillis) n++;
+        }
+        return n;
+    }
+    /** Completion rate % over last 30 days vs daily/weekly target. */
+    public static int habitRate30(JSONObject habit, long nowMillis) {
+        int weekly = Math.max(1, Math.min(7, habit.optInt("weeklyTarget", 7)));
+        double expected = weekly * 30.0 / 7.0;
+        int done = habitChecksInRange(habit, nowMillis - 29L * 24 * 3600 * 1000, nowMillis + 1);
+        return (int) Math.min(100, Math.round(100.0 * done / expected));
+    }
+    public static final String[] EXPENSE_CATEGORIES = {"餐饮", "交通", "购物", "居住", "娱乐", "健康", "学习", "其他"};
+    /** [expenseCents, incomeCents] for month containing millis. Amounts stored as cents. */
+    public static long[] expenseMonthTotals(JSONObject root, long millis) {
+        Calendar c = cal(millis);
+        long from = startOfDay(millis) - (c.get(Calendar.DAY_OF_MONTH) - 1) * 24L * 3600 * 1000;
+        Calendar n = cal(from); n.add(Calendar.MONTH, 1);
+        long to = n.getTimeInMillis();
+        long out = 0, in = 0;
+        JSONArray a = expenses(root);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null || o.optLong("at") < from || o.optLong("at") >= to) continue;
+            if ("income".equals(o.optString("kind"))) in += Math.max(0, o.optLong("cents"));
+            else out += Math.max(0, o.optLong("cents"));
+        }
+        return new long[]{out, in};
+    }
+    public static Map<String, Long> expenseByCategory(JSONObject root, long millis) {
+        Calendar c = cal(millis);
+        long from = startOfDay(millis) - (c.get(Calendar.DAY_OF_MONTH) - 1) * 24L * 3600 * 1000;
+        Calendar n = cal(from); n.add(Calendar.MONTH, 1);
+        long to = n.getTimeInMillis();
+        Map<String, Long> map = new HashMap<>();
+        JSONArray a = expenses(root);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null || "income".equals(o.optString("kind"))
+                    || o.optLong("at") < from || o.optLong("at") >= to) continue;
+            String cat = o.optString("category", "其他");
+            Long cur = map.get(cat);
+            map.put(cat, (cur == null ? 0 : cur) + Math.max(0, o.optLong("cents")));
+        }
+        List<Map.Entry<String, Long>> list = new ArrayList<>(map.entrySet());
+        Collections.sort(list, new Comparator<Map.Entry<String, Long>>() {
+            @Override public int compare(Map.Entry<String, Long> x, Map.Entry<String, Long> y) {
+                return y.getValue().compareTo(x.getValue());
+            }
+        });
+        Map<String, Long> outMap = new LinkedHashMap<>();
+        for (Map.Entry<String, Long> e : list) outMap.put(e.getKey(), e.getValue());
+        return outMap;
+    }
+    public static List<JSONObject> sortedCountdowns(JSONObject root) {
+        List<JSONObject> list = new ArrayList<>();
+        JSONArray a = countdowns(root);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o != null) list.add(o);
+        }
+        Collections.sort(list, new Comparator<JSONObject>() {
+            @Override public int compare(JSONObject x, JSONObject y) {
+                boolean px = x.optBoolean("pinned"), py = y.optBoolean("pinned");
+                if (px != py) return px ? -1 : 1;
+                return Long.compare(x.optLong("date"), y.optLong("date"));
+            }
+        });
+        return list;
+    }
+    public static JSONObject pinnedCountdown(JSONObject root) {
+        for (JSONObject o : sortedCountdowns(root))
+            if (o.optBoolean("pinned")) return o;
+        return null;
     }
 }
