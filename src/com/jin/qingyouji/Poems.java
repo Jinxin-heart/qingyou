@@ -543,4 +543,21 @@ public final class Poems {
         for (String[] p : LIBRARY) if (p[0].equals(title)) return p;
         return null;
     }
+
+    /** Stable unique favourite key: same-title poems differ by author+body. */
+    public static String favKey(String[] p) {
+        String base = "lib:" + p[0] + "|" + p[1] + "|" + Integer.toHexString(p[5].hashCode());
+        int dup = 0;
+        for (String[] q : LIBRARY) {
+            if (q == p) break;
+            if (q[0].equals(p[0]) && q[1].equals(p[1]) && q[5].equals(p[5])) dup++;
+        }
+        return dup == 0 ? base : base + "#" + dup;
+    }
+
+    public static String[] libraryByFavKey(String key) {
+        for (String[] p : LIBRARY) if (favKey(p).equals(key)) return p;
+        if (key.startsWith("lib:") && !key.contains("|")) return libraryByTitle(key.substring(4));
+        return null;
+    }
 }

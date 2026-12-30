@@ -1,54 +1,77 @@
 #!/usr/bin/env python3
-"""青悠记 icon v1.5: white heart outline with a small clock inside,
-on a solid cyan background (#119AA7). No text, no gradient.
-User-selected design (heart = 用心记着, clock = 到点提醒).
-Drawn parametrically (supersampled) so it is fully reproducible
-without the original generated source image."""
+"""青悠记 icon v2.8: 「波纹圆环」user-selected composite B (v2.7 options).
+White clock ring with a gap at top-right where a mint leaf grows,
+one-stroke wave through the centre, on a cyan diagonal gradient.
+Apple HIG: single symbol, ~62% width, generous margin, no text.
+Drawn parametrically (supersampled) so fully reproducible."""
 from PIL import Image, ImageDraw
 import math, os
 BASE = os.path.expanduser("~/workspace/qingyouji-android")
 OUT_PREVIEW = os.path.expanduser("~/workspace/your_files/qingyouji/icon-preview.png")
 SS = 4
-BG = (17, 154, 167)          # solid cyan sampled from the selected design
+GRAD_A = (10, 122, 138)     # #0A7A8A top-left
+GRAD_B = (20, 172, 142)     # #14AC8E bottom-right
 FG = (255, 255, 255, 255)
+LEAF = (143, 227, 192, 255) # mint leaf
 
-def heart_points(cx, cy, width):
-    """Classic parametric heart, scaled so total width == width.
-    Raw x range is [-16,16], raw y range about [-17,12]."""
+def gradient(size):
+    small = Image.new("RGB", (64, 64))
+    px = small.load()
+    for y in range(64):
+        for x in range(64):
+            t = (x + y) / 126
+            px[x, y] = tuple(int(GRAD_A[i] + (GRAD_B[i] - GRAD_A[i]) * t) for i in range(3))
+    return small.resize((size, size), Image.BICUBIC).convert("RGBA")
+
+def thick_line(d, pts, width, fill):
+    d.line(pts, fill=fill, width=width, joint="curve")
+    for (x, y) in pts[::max(1, len(pts) // 60)] + [pts[0], pts[-1]]:
+        d.ellipse([x - width/2, y - width/2, x + width/2, y + width/2], fill=fill)
+
+def leaf_points(cx, cy, length, angle_deg):
+    """Pointed leaf: tip at angle direction, base opposite, two bulging sides."""
+    a = math.radians(angle_deg)
+    tip = (cx + math.cos(a) * length * 0.55, cy + math.sin(a) * length * 0.55)
+    base = (cx - math.cos(a) * length * 0.45, cy - math.sin(a) * length * 0.45)
     pts = []
-    for i in range(361):
-        t = math.radians(i)
-        x = 16 * math.sin(t) ** 3
-        y = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
-        pts.append((cx + x / 32.0 * width, cy - (y + 2.5) / 32.0 * width))
+    for side in (1, -1):
+        for i in range(41):
+            t = i / 40 if side == 1 else 1 - i / 40
+            # quadratic bezier base -> control -> tip
+            bulge = length * (0.30 if side == 1 else 0.16) * math.sin(math.pi * t ** 0.85)
+            mx = base[0] + (tip[0] - base[0]) * t - math.sin(a) * bulge * side
+            my = base[1] + (tip[1] - base[1]) * t + math.cos(a) * bulge * side
+            pts.append((mx, my))
     return pts
 
 def draw_mark(img, cx, cy, width):
-    """Heart outline + clock, centred at (cx, cy); heart spans `width` px."""
+    """Ring+leaf+hands centred near (cx,cy); ring diameter == width."""
     d = ImageDraw.Draw(img)
-    hw = max(2, int(width * 0.062))            # heart stroke
-    pts = heart_points(cx, cy, width)
-    d.line(pts + [pts[0]], fill=FG, width=hw, joint="curve")
-    for (x, y) in pts[::6]:                    # round joins
-        d.ellipse([x - hw/2, y - hw/2, x + hw/2, y + hw/2], fill=FG)
-    # clock: circle + hands (12 o'clock and ~4:30), centred in the heart
-    kx, ky, r = cx, cy + width * 0.015, width * 0.225
-    cw = max(2, int(width * 0.052))
-    d.ellipse([kx - r, ky - r, kx + r, ky + r], outline=FG, width=cw)
-    hand = max(2, int(width * 0.048))
-    ends = [(kx, ky - r * 0.62), (kx + r * 0.42, ky + r * 0.42)]
-    for (ex, ey) in ends:
-        d.line([(kx, ky), (ex, ey)], fill=FG, width=hand)
-        d.ellipse([ex - hand/2, ey - hand/2, ex + hand/2, ey + hand/2], fill=FG)
-    d.ellipse([kx - hand/2, ky - hand/2, kx + hand/2, ky + hand/2], fill=FG)
+    r = width / 2
+    stroke = max(2, int(width * 0.135))
+    # ring arc: gap at top-right between -62deg and -28deg (0deg = 3 o'clock, cw positive y-down)
+    pts = []
+    a = -28.0
+    while a <= 298.0:  # clockwise from right-top, through bottom/left/top, to -62deg
+        rad = math.radians(a)
+        pts.append((cx + r * math.cos(rad), cy + r * math.sin(rad)))
+        a += 1.5
+    thick_line(d, pts, stroke, FG)
+    # one-stroke wave through the centre (composite B)
+    wave = [(cx - r * 0.62 + i / 40 * r * 1.24,
+             cy + math.sin(i / 40 * math.pi * 1.6 - 0.4) * r * 0.30) for i in range(41)]
+    thick_line(d, wave, max(2, int(width * 0.12)), FG)
+    # leaf growing from the gap
+    lx, ly = cx + r * 0.86, cy - r * 1.02
+    d.polygon(leaf_points(lx, ly, width * 0.42, -52), fill=LEAF)
     return img
 
 def full_icon(size):
-    big = Image.new("RGBA", (size * SS, size * SS), BG + (255,))
-    draw_mark(big, size * SS / 2, size * SS * 0.505, size * SS * 0.74)
+    big = gradient(size * SS)
+    draw_mark(big, size * SS * 0.485, size * SS * 0.515, size * SS * 0.60)
     return big.resize((size, size), Image.LANCZOS)
 
-def rounded(img, radius_ratio=0.22):
+def rounded(img, radius_ratio=0.2237):
     size = img.width
     mask = Image.new("L", (size * SS, size * SS), 0)
     ImageDraw.Draw(mask).rounded_rectangle(
@@ -67,12 +90,12 @@ if __name__ == "__main__":
     prev.alpha_composite(rounded(full_icon(96)), (570, 240))
     prev.alpha_composite(rounded(full_icon(48)), (570, 360))
     prev.convert("RGB").save(OUT_PREVIEW); print("preview", OUT_PREVIEW)
-    # adaptive icon: solid background + foreground mark inside the safe zone
-    # (heart width 56% of the 432 canvas, so circle/squircle masks never clip it)
+    # adaptive icon: gradient background + foreground mark in safe zone
+    # (ring diameter 46% of 432 canvas; leaf tip stays inside circle mask)
     bg_dir = os.path.join(BASE, "res/drawable-nodpi"); os.makedirs(bg_dir, exist_ok=True)
-    Image.new("RGB", (432, 432), BG).save(os.path.join(bg_dir, "ic_launcher_background.png"))
+    gradient(432).convert("RGB").save(os.path.join(bg_dir, "ic_launcher_background.png"))
     fg = Image.new("RGBA", (432 * SS, 432 * SS), (0, 0, 0, 0))
-    draw_mark(fg, 432 * SS / 2, 432 * SS * 0.505, 432 * SS * 0.56)
+    draw_mark(fg, 432 * SS * 0.48, 432 * SS * 0.525, 432 * SS * 0.46)
     fg.resize((432, 432), Image.LANCZOS).save(os.path.join(bg_dir, "ic_launcher_foreground.png"))
     print("adaptive layers done")
     for folder, px in [("mipmap-mdpi", 48), ("mipmap-hdpi", 72), ("mipmap-xhdpi", 96),

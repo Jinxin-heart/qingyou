@@ -363,6 +363,17 @@ public class LogicTest {
         tm.put("triggerAt", 1); Store.timers(root).put(tm);
         check("internal timer hidden", Store.sortedTimers(root).stream()
                 .noneMatch(t -> "x1".equals(t.optString("id"))));
+        // v2.7 fav keys unique for same-title poems
+        java.util.Set<String> favKeys = new java.util.HashSet<String>();
+        boolean favUnique = true;
+        for (String[] pp : Poems.LIBRARY) if (!favKeys.add(Poems.favKey(pp))) favUnique = false;
+        check("poem fav keys unique", favUnique);
+        boolean favRoundTrip = true;
+        for (String[] pp : Poems.LIBRARY) {
+            if (Poems.libraryByFavKey(Poems.favKey(pp)) != pp) favRoundTrip = false;
+        }
+        check("poem fav key round trip", favRoundTrip);
+        check("legacy fav key maps first", Poems.libraryByFavKey("lib:凉州词") != null);
         System.out.println("RESULT pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);
     }

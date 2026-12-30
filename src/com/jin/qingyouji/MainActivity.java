@@ -194,6 +194,7 @@ public class MainActivity extends Activity {
     private String expenseCategory = "餐饮";
     private String editExpenseId = null;
     private long countdownDraftDate = 0;
+    private String editHabitId = null, editCourseId = null, editCountdownId = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -392,9 +393,9 @@ public class MainActivity extends Activity {
         menuLp.setMargins(0, 0, dp(10), 0);
         header.addView(menuBtn, menuLp);
 
-        // logo mark: heart+clock icon (no text) on solid cyan, same as launcher
+        // logo mark: ring+leaf icon (no text), same as launcher
         FrameLayout logo = new FrameLayout(this);
-        logo.setBackground(rounded(0xFF119AA7, dp(13), 0));
+        logo.setBackground(rounded(0xFF0E8A8C, dp(13), 0));
         logo.setElevation(dp(4));
         ImageView logoImg = new ImageView(this);
         logoImg.setImageResource(R.drawable.ic_launcher_foreground);
@@ -1951,7 +1952,7 @@ public class MainActivity extends Activity {
         brand.setOrientation(LinearLayout.HORIZONTAL);
         brand.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout logo = new FrameLayout(this);
-        logo.setBackground(rounded(0xFF119AA7, dp(15), 0));
+        logo.setBackground(rounded(0xFF0E8A8C, dp(15), 0));
         logo.setElevation(dp(4));
         ImageView logoImg = new ImageView(this);
         logoImg.setImageResource(R.drawable.ic_launcher_foreground);
@@ -2382,12 +2383,10 @@ public class MainActivity extends Activity {
                     pillButton(R.drawable.ic_trash, "删除", false,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) {
-                                    Store.removeById(Store.workouts(root),
-                                            rec.optString("id"));
                                     if (rec.optString("id").equals(editWorkoutId)) {
                                         editWorkoutId = null;
                                     }
-                                    saveAndRender(root);
+                                    deleteWithUndo(root, Store.workouts(root), rec, null);
                                 }
                             })));
             content.addView(rowCard);
@@ -2503,6 +2502,13 @@ public class MainActivity extends Activity {
                                 }
                             })));
             card.addView(btnRow(
+                    pillButton(R.drawable.ic_edit, "编辑", false,
+                            new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    editCourseId = c.optString("id");
+                                    render();
+                                }
+                            }),
                     pillButton(R.drawable.ic_calendar, "设目标日", false,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) {
@@ -2521,38 +2527,51 @@ public class MainActivity extends Activity {
                     pillButton(R.drawable.ic_trash, "删除", false,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) {
-                                    Store.removeById(Store.courses(root),
-                                            c.optString("id"));
-                                    saveAndRender(root);
+                                    deleteWithUndo(root, Store.courses(root), c, null);
                                 }
                             })));
             content.addView(card);
         }
 
+        final JSONObject editingCourse = editCourseId == null ? null
+                : Store.findById(Store.courses(root), editCourseId);
         LinearLayout form = formCard();
-        form.addView(formLabel("添加课程 / 目标"));
-        final EditText titleIn = textInput("如 高等数学 / 背单词", "");
+        form.addView(formLabel(editingCourse != null ? "编辑课程 / 目标" : "添加课程 / 目标"));
+        final EditText titleIn = textInput("如 高等数学 / 背单词",
+                editingCourse != null ? editingCourse.optString("title") : "");
         form.addView(titleIn);
         form.addView(formLabel("总章节 / 总量"));
-        final EditText totalIn = numInput("例如 12", "", false);
+        final EditText totalIn = numInput("例如 12",
+                editingCourse != null ? String.valueOf(Math.max(1, editingCourse.optInt("total"))) : "", false);
         form.addView(totalIn);
-        form.addView(btnRow(pillButton(R.drawable.ic_plus, "添加", true,
+        if (editingCourse != null) scrollFormIntoView(form);
+        form.addView(btnRow(pillButton(R.drawable.ic_plus,
+                editingCourse != null ? "保存修改" : "添加", true,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         String title = titleIn.getText().toString().trim();
                         if (title.isEmpty()) { toast("先写课程名"); return; }
                         try {
-                            JSONObject c = new JSONObject();
-                            c.put("id", Store.newId());
-                            c.put("title", cap(title, 100));
-                            c.put("total", (int) Math.max(1,
-                                    Math.min(100000, parseNum(totalIn, 10))));
-                            c.put("done", 0);
-                            c.put("examAt", 0);
-                            c.put("createdAt", now);
-                            Store.courses(root).put(c);
+                            if (editingCourse != null) {
+                                editingCourse.put("title", cap(title, 100));
+                                editingCourse.put("total", (int) Math.max(
+                                        Math.max(1, editingCourse.optInt("done")),
+                                        Math.min(100000, parseNum(totalIn, 10))));
+                                editCourseId = null;
+                                toast("已保存，进度保留");
+                            } else {
+                                JSONObject c = new JSONObject();
+                                c.put("id", Store.newId());
+                                c.put("title", cap(title, 100));
+                                c.put("total", (int) Math.max(1,
+                                        Math.min(100000, parseNum(totalIn, 10))));
+                                c.put("done", 0);
+                                c.put("examAt", 0);
+                                c.put("createdAt", now);
+                                Store.courses(root).put(c);
+                                toast("已添加，点「设目标日」加倒计时");
+                            }
                         } catch (Exception ignored) {}
-                        toast("已添加，点「设目标日」加倒计时");
                         saveAndRender(root);
                     }
                 })));
@@ -2932,9 +2951,7 @@ public class MainActivity extends Activity {
                     pillButton(R.drawable.ic_trash, "删除", false,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) {
-                                    Store.removeById(Store.timings(root),
-                                            rec.optString("id"));
-                                    saveAndRender(root);
+                                    deleteWithUndo(root, Store.timings(root), rec, null);
                                 }
                             })));
             content.addView(rowCard);
@@ -3196,14 +3213,18 @@ public class MainActivity extends Activity {
                 ckLp.gravity = Gravity.CENTER;
                 circle.addView(ck, ckLp);
             }
-            feedback(circle);
-            circle.setOnClickListener(new View.OnClickListener() {
+            FrameLayout circleHit = new FrameLayout(this);
+            FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(dp(28), dp(28));
+            cLp.gravity = Gravity.CENTER;
+            circleHit.addView(circle, cLp);
+            row.addView(circleHit, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            feedback(row);
+            row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     Store.toggleHabitCheck(h, now);
                     saveAndRender(root);
                 }
             });
-            row.addView(circle, new LinearLayout.LayoutParams(dp(28), dp(28)));
             TextView t = tv(h.optString("title"), 15.5f, INK, true);
             t.setPadding(dp(12), 0, 0, 0);
             row.addView(t, new LinearLayout.LayoutParams(0,
@@ -3214,7 +3235,6 @@ public class MainActivity extends Activity {
             row.addView(s);
             card.addView(row);
         }
-        feedback(card);
         content.addView(card);
     }
 
@@ -3307,6 +3327,13 @@ public class MainActivity extends Activity {
             card.addView(heatLabel);
             card.addView(heatmapView(h, now));
             card.addView(btnRow(
+                    pillButton(R.drawable.ic_edit, "编辑", false,
+                            new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    editHabitId = h.optString("id");
+                                    render();
+                                }
+                            }),
                     pillButton(R.drawable.ic_bell, "建提醒规划", false,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) {
@@ -3322,36 +3349,48 @@ public class MainActivity extends Activity {
                     pillButton(R.drawable.ic_trash, "删除", false,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) {
-                                    Store.removeById(Store.habits(root),
-                                            h.optString("id"));
-                                    saveAndRender(root);
+                                    deleteWithUndo(root, Store.habits(root), h, null);
                                 }
                             })));
             content.addView(card);
         }
+        final JSONObject editingHabit = editHabitId == null ? null
+                : Store.findById(Store.habits(root), editHabitId);
         LinearLayout form = formCard();
-        form.addView(formLabel("新习惯"));
-        final EditText titleIn = textInput("如 早睡 / 背单词 / 练字 20 分钟", "");
+        form.addView(formLabel(editingHabit != null ? "编辑习惯" : "新习惯"));
+        final EditText titleIn = textInput("如 早睡 / 背单词 / 练字 20 分钟",
+                editingHabit != null ? editingHabit.optString("title") : "");
         form.addView(titleIn);
         form.addView(formLabel("每周目标次数（1-7，7 = 每天）"));
-        final EditText weeklyIn = numInput("7", "7", false);
+        final EditText weeklyIn = numInput("7",
+                editingHabit != null ? String.valueOf(editingHabit.optInt("weeklyTarget", 7)) : "7", false);
         form.addView(weeklyIn);
-        form.addView(btnRow(pillButton(R.drawable.ic_plus, "添加习惯", true,
+        if (editingHabit != null) scrollFormIntoView(form);
+        form.addView(btnRow(pillButton(R.drawable.ic_plus,
+                editingHabit != null ? "保存修改" : "添加习惯", true,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         String title = titleIn.getText().toString().trim();
                         if (title.isEmpty()) { toast("先写习惯名称"); return; }
                         try {
-                            JSONObject h = new JSONObject();
-                            h.put("id", Store.newId());
-                            h.put("title", cap(title, 60));
-                            h.put("weeklyTarget", clamp(
-                                    (int) parseNum(weeklyIn, 7), 1, 7));
-                            h.put("checks", new JSONArray());
-                            h.put("createdAt", now);
-                            JSONArray arr = root.optJSONArray("habits");
-                            if (arr == null) { arr = new JSONArray(); root.put("habits", arr); }
-                            arr.put(h);
+                            if (editingHabit != null) {
+                                editingHabit.put("title", cap(title, 60));
+                                editingHabit.put("weeklyTarget", clamp(
+                                        (int) parseNum(weeklyIn, 7), 1, 7));
+                                editHabitId = null;
+                                toast("已保存，打卡记录保留");
+                            } else {
+                                JSONObject h = new JSONObject();
+                                h.put("id", Store.newId());
+                                h.put("title", cap(title, 60));
+                                h.put("weeklyTarget", clamp(
+                                        (int) parseNum(weeklyIn, 7), 1, 7));
+                                h.put("checks", new JSONArray());
+                                h.put("createdAt", now);
+                                JSONArray arr = root.optJSONArray("habits");
+                                if (arr == null) { arr = new JSONArray(); root.put("habits", arr); }
+                                arr.put(h);
+                            }
                         } catch (Exception ignored) {}
                         saveAndRender(root);
                     }
@@ -3804,12 +3843,10 @@ public class MainActivity extends Activity {
                     pillButton(R.drawable.ic_trash, "删除", false,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) {
-                                    Store.removeById(Store.expenses(root),
-                                            rec.optString("id"));
                                     if (rec.optString("id").equals(editExpenseId)) {
                                         editExpenseId = null;
                                     }
-                                    saveAndRender(root);
+                                    deleteWithUndo(root, Store.expenses(root), rec, null);
                                 }
                             })));
             content.addView(rowCard);
@@ -3866,6 +3903,14 @@ public class MainActivity extends Activity {
                                     saveAndRender(root);
                                 }
                             }),
+                    pillButton(R.drawable.ic_edit, "编辑", false,
+                            new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    editCountdownId = o.optString("id");
+                                    countdownDraftDate = o.optLong("date");
+                                    render();
+                                }
+                            }),
                     pillButton(R.drawable.ic_bell, "提前提醒", false,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) {
@@ -3880,9 +3925,7 @@ public class MainActivity extends Activity {
                     pillButton(R.drawable.ic_trash, "删除", false,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) {
-                                    Store.removeById(Store.countdowns(root),
-                                            o.optString("id"));
-                                    saveAndRender(root);
+                                    deleteWithUndo(root, Store.countdowns(root), o, null);
                                 }
                             })));
             content.addView(card);
@@ -3890,9 +3933,12 @@ public class MainActivity extends Activity {
         if (countdownDraftDate == 0) {
             countdownDraftDate = Store.startOfDay(now) + 7L * 24 * 3600 * 1000;
         }
+        final JSONObject editingCd = editCountdownId == null ? null
+                : Store.findById(Store.countdowns(root), editCountdownId);
         LinearLayout form = formCard();
-        form.addView(formLabel("新倒数日"));
-        final EditText titleIn = textInput("如 妈妈生日 / 考试 / 纪念日", "");
+        form.addView(formLabel(editingCd != null ? "编辑倒数日" : "新倒数日"));
+        final EditText titleIn = textInput("如 妈妈生日 / 考试 / 纪念日",
+                editingCd != null ? editingCd.optString("title") : "");
         form.addView(titleIn);
         form.addView(formLabel("日期"));
         final TextView dateField = tv(Store.fmtDate(countdownDraftDate),
@@ -3911,9 +3957,10 @@ public class MainActivity extends Activity {
             }
         });
         form.addView(dateField);
-        final boolean[] yearly = {false};
+        final boolean[] yearly = {editingCd != null && editingCd.optBoolean("yearly")};
         LinearLayout optRow = chipRow();
-        final TextView yearlyChip = selectChip("每年重复", false);
+        final TextView yearlyChip = selectChip("每年重复", yearly[0]);
+        if (editingCd != null) scrollFormIntoView(form);
         yearlyChip.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 yearly[0] = !yearly[0];
@@ -3922,24 +3969,33 @@ public class MainActivity extends Activity {
         });
         optRow.addView(yearlyChip, chipLp());
         form.addView(optRow);
-        form.addView(btnRow(pillButton(R.drawable.ic_plus, "添加倒数日", true,
+        form.addView(btnRow(pillButton(R.drawable.ic_plus,
+                editingCd != null ? "保存修改" : "添加倒数日", true,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         String title = titleIn.getText().toString().trim();
                         if (title.isEmpty()) { toast("先写名称"); return; }
                         try {
-                            JSONObject o = new JSONObject();
-                            o.put("id", Store.newId());
-                            o.put("title", cap(title, 60));
-                            o.put("date", countdownDraftDate);
-                            o.put("yearly", yearly[0]);
-                            o.put("pinned", Store.countdowns(root).length() == 0);
-                            o.put("createdAt", now);
-                            JSONArray arr = root.optJSONArray("countdowns");
-                            if (arr == null) {
-                                arr = new JSONArray(); root.put("countdowns", arr);
+                            if (editingCd != null) {
+                                editingCd.put("title", cap(title, 60));
+                                editingCd.put("date", countdownDraftDate);
+                                editingCd.put("yearly", yearly[0]);
+                                editCountdownId = null;
+                                toast("已保存");
+                            } else {
+                                JSONObject o = new JSONObject();
+                                o.put("id", Store.newId());
+                                o.put("title", cap(title, 60));
+                                o.put("date", countdownDraftDate);
+                                o.put("yearly", yearly[0]);
+                                o.put("pinned", Store.countdowns(root).length() == 0);
+                                o.put("createdAt", now);
+                                JSONArray arr = root.optJSONArray("countdowns");
+                                if (arr == null) {
+                                    arr = new JSONArray(); root.put("countdowns", arr);
+                                }
+                                arr.put(o);
                             }
-                            arr.put(o);
                         } catch (Exception ignored) {}
                         saveAndRender(root);
                     }
@@ -4049,9 +4105,7 @@ public class MainActivity extends Activity {
                     pillButton(R.drawable.ic_trash, "删除", false,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) {
-                                    Store.removeById(Store.notes(root),
-                                            o.optString("id"));
-                                    saveAndRender(root);
+                                    deleteWithUndo(root, Store.notes(root), o, null);
                                 }
                             })));
             content.addView(card);
@@ -4222,7 +4276,9 @@ public class MainActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(0, dp(12), 0, 0);
-        final String favKey = "line:" + poem[0];
+        String[] favFull = Poems.libraryForLine(poem);
+        final String favKey = favFull != null ? Poems.favKey(favFull)
+                : "line:" + poem[0] + "|" + poem[1] + "|" + poem[2];
         actions.addView(poemAction("换一句", new View.OnClickListener() {
             @Override public void onClick(View v) { poemOffset++; render(); }
         }), chipLp());
@@ -4291,10 +4347,10 @@ public class MainActivity extends Activity {
             for (int i = 0; i < favs.length(); i++) {
                 String key = favs.optString(i);
                 if (key.startsWith("lib:")) {
-                    String[] p = Poems.libraryByTitle(key.substring(4));
+                    String[] p = Poems.libraryByFavKey(key);
                     if (p != null) content.addView(poemRow(root, p));
                 } else if (key.startsWith("line:")) {
-                    final String lineText = key.substring(5);
+                    final String lineText = key.substring(5).split("\\|")[0];
                     TextView t = tv("★ " + lineText, 14, INK, false);
                     t.setPadding(dp(4), dp(10), dp(4), dp(10));
                     t.setMinHeight(dp(48));
@@ -4488,7 +4544,7 @@ public class MainActivity extends Activity {
             box.addView(sheetSection("解读", f[3]));
         }
         content.addView(box);
-        final String key = kind + ":" + f[0];
+        final String key = kind + ":" + f[0] + "|" + Integer.toHexString(detailLitRaw.hashCode());
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(0, dp(14), 0, 0);
@@ -4593,20 +4649,24 @@ public class MainActivity extends Activity {
             content.addView(sectionTitle("我的收藏"));
             for (int i = 0; i < favs.length(); i++) {
                 final String key = favs.optString(i);
-                TextView t = tv("★ " + key.substring(key.indexOf(':') + 1), 14, INK, false);
+                TextView t = tv("★ " + key.substring(key.indexOf(':') + 1).split("\\|")[0], 14, INK, false);
                 t.setPadding(dp(4), dp(10), dp(4), dp(10));
                 t.setMinHeight(dp(48));
                 feedback(t);
                 t.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         String k = key.substring(0, key.indexOf(':'));
-                        String name = key.substring(key.indexOf(':') + 1);
+                        String name = key.substring(key.indexOf(':') + 1).split("\\|")[0];
+                        String hash = key.contains("|") ? key.substring(key.lastIndexOf('|') + 1) : "";
                         String[] pools = "philo".equals(k) ? Literature.PHILO
                                 : "idiom".equals(k) ? Literature.IDIOMS
                                 : "classic".equals(k) ? Literature.CLASSICS
                                 : Literature.QUOTES;
                         for (String raw : pools) {
-                            if (raw.startsWith(name)) { openLitDetail(k, raw); return; }
+                            if (raw.startsWith(name) && (hash.isEmpty()
+                                    || hash.equals(Integer.toHexString(raw.hashCode())))) {
+                                openLitDetail(k, raw); return;
+                            }
                         }
                         toast("这条收藏已不在库中");
                     }
@@ -4660,7 +4720,7 @@ public class MainActivity extends Activity {
         texts.addView(meta);
         row.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (poemFav(root, "lib:" + p[0])) {
+        if (poemFav(root, Poems.favKey(p))) {
             TextView star = tv("★", 16, TEAL_DEEP, true);
             row.addView(star);
         }
@@ -4709,7 +4769,8 @@ public class MainActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(0, dp(14), 0, 0);
-        final String key = Poems.libraryByTitle(p[0]) != null ? "lib:" + p[0] : "line:" + p[5];
+        final String key = Poems.libraryByFavKey(Poems.favKey(p)) != null ? Poems.favKey(p)
+                : "line:" + p[5] + "|" + p[1] + "|" + p[0];
         actions.addView(poemAction(poemFav(root, key) ? "★ 已收藏" : "☆ 收藏",
                 new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -5116,7 +5177,7 @@ public class MainActivity extends Activity {
         more.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showPlanActions(p); }
         });
-        titleRow.addView(more, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        titleRow.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
         main.addView(titleRow);
 
         // meta chips
@@ -5151,6 +5212,10 @@ public class MainActivity extends Activity {
         }
         top.addView(main, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        feedback(top);
+        top.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showPlanActions(p); }
+        });
         card.addView(top);
 
         // subtasks
@@ -5350,6 +5415,10 @@ public class MainActivity extends Activity {
         texts.addView(sub);
         top.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        feedback(top);
+        top.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showTimerStatusSheet(t); }
+        });
         card.addView(top);
 
         LinearLayout actions = new LinearLayout(this);
@@ -5409,12 +5478,17 @@ public class MainActivity extends Activity {
         actions.addView(gap3, new LinearLayout.LayoutParams(dp(10), 1));
         actions.addView(pillButton(0, "取消", false, new View.OnClickListener() {
             @Override public void onClick(View v) {
-                JSONObject root = Store.load(MainActivity.this);
-                Store.removeById(Store.timers(root), t.optString("id"));
-                Store.save(MainActivity.this, root);
-                Scheduler.cancelTimer(MainActivity.this, t.optString("id"));
-                WidgetProvider.updateAll(MainActivity.this);
-                render();
+                final JSONObject root = Store.load(MainActivity.this);
+                deleteWithUndo(root, Store.timers(root), t, new Runnable() {
+                    @Override public void run() {
+                        if (Store.findById(Store.timers(root), t.optString("id")) != null) {
+                            Scheduler.scheduleTimer(MainActivity.this, t);
+                        } else {
+                            Scheduler.cancelTimer(MainActivity.this, t.optString("id"));
+                        }
+                        WidgetProvider.updateAll(MainActivity.this);
+                    }
+                });
             }
         }));
         card.addView(actions);
@@ -6704,7 +6778,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 2.6", new View.OnClickListener() {
+                "版本 2.8", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -6714,7 +6788,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v2.6", new View.OnClickListener() {
+                "v2.8", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -6722,7 +6796,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v2.6 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v2.8 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -7428,8 +7502,9 @@ public class MainActivity extends Activity {
         knobLp0.gravity = Gravity.CENTER_VERTICAL | Gravity.START;
         knobLp0.setMargins(dp(3), 0, 0, 0);
         knob.setLayoutParams(knobLp0);
-        feedback(track);
-        track.setOnClickListener(new View.OnClickListener() {
+        track.setClickable(false);
+        feedback(row);
+        row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 state[0] = !state[0];
                 style.run();
@@ -7630,6 +7705,8 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v2.8", "新图标「波纹圆环」（时钟圆环缺口生青叶、一笔波浪穿过圆心，综合心钟/圆环青叶/青波三案）；其余功能不变。"},
+                {"v2.7", "新图标「圆环青叶」（时钟圆环缺口生青叶、指针成对勾）；同名诗词收藏不再串扰（凉州词/蝶恋花等可分别收藏）；今日习惯整行可点打卡、设置开关整行可点、规划卡上半区与快捷提醒卡整卡可点；健身/课程/计时/习惯/记账/倒数日/随手记/规划/快捷提醒删除后 6 秒可撤销；习惯、课程、倒数日新增编辑入口（保留打卡/进度/置顶）。"},
                 {"v2.6", "紧急修复诗词详情弹窗塌陷成窄竖条；诗词与文学（哲思/典故/古文/金句）详情改为整页：今日卡点按跳转对应模块打开完整详情，文库/收藏/历史/搜索点按进详情页，返回回到列表；全部弹窗统一宽度（屏宽减边距、横屏上限）；动效按苹果 ease-out 曲线重调（页面转场、底部切换、卡片入场、按压反馈）。"},
                 {"v2.5", "修复文库点诗词打不开（详情弹窗为空，同类四个弹窗一并修）；每日一句点按打开完整诗词；搜一句诗/片段（不带标点也行）就能找到诗名与全文；去掉右上角冗余搜索按钮；字号整体下调协调，字体大小/界面密度/卡片圆角/动画速度在普通设置里就能调；分区导航：侧边栏顶部选分区（规划/记录/文学/工具），底部栏切换为该分区子模块（规划保留中间新建大圆，记录常用4个+更多，文学诗词/哲思/典故/古文/金句，工具设置/参数/工具/更新记录），切换带动画、高亮清楚、返回先回分区首页再回规划；周复盘归记录、快捷提醒归规划；短时提醒改名快捷提醒、快速记录改名随手记；诗词文库扩到214首、哲思176句、成语303条、古文67篇、金句105句，全部内置不用联网。"},
                 {"v2.4", "今日页按参考工作台临摹重做：英雄卡去掉装饰圆环，改为紧凑渐变卡（顶部时段·分类、大标题、还剩时长+白色完成胶囊、接下来两条、底部时间轴）；全部完成时改为紧凑卡，不再占满大半屏；日期标题加大、分段页签选中态改白底、清单与周条间距收紧；新增诗词模块：每日一句不重复（时令+星期选句）、唐诗宋词文库133首全文含注释赏析、名句144句，分类/搜索/收藏/历史；新增文学模块：每日哲思116句不重复、典故成语223条、古文精选47篇、名著金句65句，搜索/收藏/分享。"},
@@ -8369,6 +8446,75 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    /** Delete obj from arr, save+render, offer 6s undo restoring at same index. */
+    private void deleteWithUndo(final JSONObject root, final JSONArray arr,
+                                final JSONObject obj, final Runnable after) {
+        int idx = -1;
+        for (int i = 0; i < arr.length(); i++) {
+            if (obj.optString("id").equals(arr.optJSONObject(i) == null ? ""
+                    : arr.optJSONObject(i).optString("id"))) { idx = i; break; }
+        }
+        final int at = idx;
+        Store.removeById(arr, obj.optString("id"));
+        if (after != null) after.run();
+        saveAndRender(root);
+        final Dialog dialog = bottomSheet();
+        LinearLayout sheet = sheetLayout(dialog);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        String name = obj.optString("title");
+        if (name.isEmpty()) name = obj.optString("text");
+        TextView t = tv("已删除" + (name.isEmpty() ? "" : "「" + name + "」"), 15, INK, false);
+        row.addView(t, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView undo = tv("撤销", 15.5f, TEAL, true);
+        undo.setPadding(dp(16), dp(10), dp(16), dp(10));
+        undo.setBackground(ripple(rounded(SOFT, dp(18), 0), accentAlpha(0x22)));
+        feedback(undo);
+        undo.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    JSONArray cur = arr;
+                    if (Store.findById(cur, obj.optString("id")) == null) {
+                        JSONArray out = new JSONArray();
+                        int insertAt = at < 0 ? cur.length() : Math.min(at, cur.length());
+                        for (int i = 0; i < cur.length(); i++) {
+                            if (i == insertAt) out.put(obj);
+                            out.put(cur.optJSONObject(i));
+                        }
+                        if (insertAt >= cur.length()) out.put(obj);
+                        // replace contents in place (arr is the live array in root)
+                        while (cur.length() > 0) cur.remove(0);
+                        for (int i = 0; i < out.length(); i++) cur.put(out.optJSONObject(i));
+                    }
+                } catch (Exception ignored) {}
+                if (after != null) after.run();
+                dialog.dismiss();
+                toast("已恢复");
+                saveAndRender(root);
+            }
+        });
+        row.addView(undo);
+        sheet.addView(row);
+        showSheet(dialog, sheet);
+        new android.os.Handler(android.os.Looper.getMainLooper())
+                .postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (dialog.isShowing()) dialog.dismiss();
+                    }
+                }, 6000);
+    }
+
+    private void scrollFormIntoView(final View form) {
+        form.post(new Runnable() {
+            @Override public void run() {
+                if (pageScroll != null) pageScroll.smoothScrollTo(0, form.getTop());
+            }
+        });
+    }
+
     private void confirmDeletePlan(final JSONObject p) {
         final Dialog dialog = bottomSheet();
         LinearLayout sheet = sheetLayout(dialog);
@@ -8398,13 +8544,18 @@ public class MainActivity extends Activity {
         del.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1f));
         del.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                JSONObject root = Store.load(MainActivity.this);
-                Store.removeById(Store.plans(root), p.optString("id"));
-                Store.save(MainActivity.this, root);
-                Scheduler.cancelPlan(MainActivity.this, p.optString("id"));
-                WidgetProvider.updateAll(MainActivity.this);
+                final JSONObject root = Store.load(MainActivity.this);
                 dialog.dismiss();
-                render();
+                deleteWithUndo(root, Store.plans(root), p, new Runnable() {
+                    @Override public void run() {
+                        if (Store.findPlan(root, p.optString("id")) != null) {
+                            Scheduler.schedulePlan(MainActivity.this, p);
+                        } else {
+                            Scheduler.cancelPlan(MainActivity.this, p.optString("id"));
+                        }
+                        WidgetProvider.updateAll(MainActivity.this);
+                    }
+                });
             }
         });
         row.addView(del);
