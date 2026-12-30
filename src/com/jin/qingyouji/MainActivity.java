@@ -2435,7 +2435,6 @@ public class MainActivity extends Activity {
         e.setSingleLine(true);
         e.setInputType(InputType.TYPE_CLASS_NUMBER
                 | (decimal ? InputType.TYPE_NUMBER_FLAG_DECIMAL : 0));
-        e.setBackground(rounded(SOFT2, dp(14), 0));
         e.setPadding(dp(14), dp(11), dp(14), dp(11));
         return e;
     }
@@ -2443,7 +2442,6 @@ public class MainActivity extends Activity {
     private EditText textInput(String hint, String value) {
         EditText e = modernInput(hint, value, 16, false);
         e.setSingleLine(true);
-        e.setBackground(rounded(SOFT2, dp(14), 0));
         e.setPadding(dp(14), dp(11), dp(14), dp(11));
         return e;
     }
@@ -3264,7 +3262,6 @@ public class MainActivity extends Activity {
         form.addView(formLabel("一句话复盘"));
         final EditText textIn = modernInput("今天最重要的一件事是…",
                 today == null ? "" : today.optString("text"), 16, false);
-        textIn.setBackground(rounded(SOFT2, dp(14), 0));
         textIn.setPadding(dp(14), dp(12), dp(14), dp(12));
         textIn.setMinLines(2);
         form.addView(textIn);
@@ -4730,7 +4727,6 @@ public class MainActivity extends Activity {
         form.addView(formLabel("记一个想法"));
         final EditText textIn = modernInput("如 周末去爬山 / 给小说加个伏笔…",
                 "", 16, false);
-        textIn.setBackground(rounded(SOFT2, dp(14), 0));
         textIn.setPadding(dp(14), dp(12), dp(14), dp(12));
         textIn.setMinLines(2);
         form.addView(textIn);
@@ -6515,8 +6511,12 @@ public class MainActivity extends Activity {
     private View calProgressBar(float frac, int color) {
         FrameLayout track = new FrameLayout(this);
         track.setBackground(rounded(SOFT2, dp(4), 0));
-        View fill = new View(this);
-        fill.setBackground(rounded(color, dp(4), 0));
+        final View fill = new View(this);
+        GradientDrawable fillBg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{tint(color, 0.25f), color});
+        fillBg.setCornerRadius(dp(4));
+        fill.setBackground(fillBg);
         FrameLayout.LayoutParams fillLp = new FrameLayout.LayoutParams(0, dp(8));
         // width set after layout via weight trick: use percent through post
         final float f = Math.max(0f, Math.min(1f, frac));
@@ -6524,9 +6524,26 @@ public class MainActivity extends Activity {
         track.post(new Runnable() {
             @Override public void run() {
                 ViewGroup.LayoutParams lp = fill.getLayoutParams();
-                lp.width = (int) (track.getWidth() * f);
-                if (f > 0 && lp.width < dp(8)) lp.width = dp(8);
-                fill.setLayoutParams(lp);
+                int target = (int) (track.getWidth() * f);
+                if (f > 0 && target < dp(8)) target = dp(8);
+                if (dur(1) == 0 || target <= 0) {
+                    lp.width = target;
+                    fill.setLayoutParams(lp);
+                    return;
+                }
+                final int tw = target;
+                android.animation.ValueAnimator va =
+                        android.animation.ValueAnimator.ofInt(0, tw);
+                va.setDuration(dur(560));
+                va.setInterpolator(appleEase());
+                va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                    @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                        ViewGroup.LayoutParams l2 = fill.getLayoutParams();
+                        l2.width = (Integer) a.getAnimatedValue();
+                        fill.setLayoutParams(l2);
+                    }
+                });
+                va.start();
             }
         });
         track.setLayoutParams(new LinearLayout.LayoutParams(
@@ -8001,13 +8018,23 @@ public class MainActivity extends Activity {
         // ---- 数据 ----
         content.addView(sectionTitle("数据"));
         LinearLayout data = groupCard();
-        long dataKb = Math.max(1, root.toString().length() / 1024);
         long lastBackup = settings.optLong("lastBackupAt", 0);
-        data.addView(setRowBase(R.drawable.ic_shield, 0xFF1FA97A, "本地数据",
-                Store.plans(root).length() + " 条规划 · "
-                        + Store.history(root).length() + " 条历史 · 约 " + dataKb + " KB"
+        LinearLayout localRow = setRowBase(R.drawable.ic_shield, 0xFF1FA97A, "本地数据占用",
+                fmtBytes(localDataBytes(root)) + " · 共 " + totalRecordCount(root)
+                        + " 条记录 · 纯文本很小，不占空间"
                         + (lastBackup > 0 ? " · 上次备份 " + Store.fmtDateTime(lastBackup)
-                        : " · 还没备份过")));
+                        : " · 还没备份过"));
+        ImageView localChev = icon(R.drawable.ic_chevron, FAINT, 17);
+        LinearLayout.LayoutParams localChevLp =
+                new LinearLayout.LayoutParams(dp(17), dp(17));
+        localChevLp.setMargins(dp(5), 0, 0, 0);
+        localRow.addView(localChev, localChevLp);
+        localRow.setBackground(ripple(null, accentAlpha(0x0E)));
+        feedback(localRow);
+        localRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showDataUsageSheet(root); }
+        });
+        data.addView(localRow);
         data.addView(rowDivider());
         data.addView(valueRow(R.drawable.ic_backup, TEAL, "导出备份",
                 "JSON 文件", new View.OnClickListener() {
@@ -8203,7 +8230,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 4.5", new View.OnClickListener() {
+                "版本 4.6", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -8213,7 +8240,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v4.5", new View.OnClickListener() {
+                "v4.6", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -8221,7 +8248,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v4.5 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v4.6 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -8249,7 +8276,6 @@ public class MainActivity extends Activity {
             input.setInputType(InputType.TYPE_CLASS_TEXT
                     | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         }
-        input.setBackground(rounded(SOFT2, dp(16), 0));
         input.setPadding(dp(16), dp(13), dp(16), dp(13));
         sheet.addView(input);
         sheet.addView(btnRow(
@@ -8689,11 +8715,7 @@ public class MainActivity extends Activity {
         final SeekBar seek = new SeekBar(this);
         seek.setMax((max - min) / step);
         seek.setProgress((value[0] - min) / step);
-        try {
-            seek.getProgressDrawable().setTint(TEAL);
-            seek.getThumb().setTint(TEAL);
-        } catch (Exception ignored) {
-        }
+        styleSeekBar(seek);
         sheet.addView(seek);
         LinearLayout stepper = new LinearLayout(this);
         stepper.setOrientation(LinearLayout.HORIZONTAL);
@@ -8817,17 +8839,26 @@ public class MainActivity extends Activity {
                 "计时", "习惯", "记账", "倒数日", "随手记"};
         String[] keys = {"plans", "history", "timers", "health", "workouts", "courses",
                 "diary", "timings", "habits", "expenses", "countdowns", "notes"};
+        long maxBytes = 1;
+        long[] sizes = new long[names.length];
+        for (int i = 0; i < names.length; i++) {
+            org.json.JSONArray arr = root.optJSONArray(keys[i]);
+            try { sizes[i] = arr == null ? 0 : arr.toString().getBytes("UTF-8").length; }
+            catch (Exception e) { sizes[i] = arr == null ? 0 : arr.toString().length(); }
+            if (sizes[i] > maxBytes) maxBytes = sizes[i];
+        }
         for (int i = 0; i < names.length; i++) {
             org.json.JSONArray arr = root.optJSONArray(keys[i]);
             int count = arr == null ? 0 : arr.length();
-            long bytes = arr == null ? 0 : arr.toString().length();
-            TextView row = tv(names[i] + "：" + count + " 条 · 约 "
-                    + Math.max(0, bytes / 1024) + " KB", 14.5f, INK, false);
-            row.setPadding(dp(6), dp(5), dp(6), dp(5));
+            TextView row = tv(names[i] + "：" + count + " 条 · " + fmtBytes(sizes[i]),
+                    14.5f, INK, false);
+            row.setPadding(dp(6), dp(7), dp(6), dp(3));
             sheet.addView(row);
+            sheet.addView(calProgressBar((float) sizes[i] / maxBytes, TEAL));
         }
-        TextView total = tv("总计约 " + Math.max(1, root.toString().length() / 1024)
-                + " KB · 全部本地存储", 14.5f, TEAL_DEEP, true);
+        TextView total = tv("总计 " + fmtBytes(localDataBytes(root)) + " · 共 "
+                + totalRecordCount(root) + " 条 · 全部存手机本地，纯文本不占空间",
+                14.5f, TEAL_DEEP, true);
         total.setPadding(dp(6), dp(10), dp(6), dp(4));
         sheet.addView(total);
         showSheet(dialog, sheet);
@@ -8944,15 +8975,19 @@ public class MainActivity extends Activity {
         knobBg.setShape(GradientDrawable.OVAL);
         knobBg.setColor(Color.WHITE);
         knob.setBackground(knobBg);
-        knob.setElevation(0);
+        knob.setElevation(dpf(2f));
         track.addView(knob, new FrameLayout.LayoutParams(dp(26), dp(26)));
         final boolean[] state = {on};
         final Runnable style = new Runnable() {
             @Override public void run() {
-                GradientDrawable trackBg = new GradientDrawable();
-                trackBg.setColor(state[0] ? TEAL_BRIGHT : (darkMode ? 0xFF33444B : 0xFFD5E2DF));
-                trackBg.setCornerRadius(dp(16));
-                track.setBackground(trackBg);
+                if (state[0]) {
+                    track.setBackground(accentGradient(dp(16)));
+                } else {
+                    GradientDrawable trackBg = new GradientDrawable();
+                    trackBg.setColor(darkMode ? 0xFF3A3A3E : 0xFFD9DEE2);
+                    trackBg.setCornerRadius(dp(16));
+                    track.setBackground(trackBg);
+                }
             }
         };
         style.run();
@@ -9168,6 +9203,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v4.6", "组件统一美化：输入框聚焦青边、滑杆/开关/进度条渐变、空状态光晕插画、玻璃提示、弹窗圆角加大；设置数据页显示本地占用大小和记录条数，纯文本不占空间。"},
                 {"v4.5", "界面大升级：悬浮玻璃底栏、青色氛围背景、卡片分层阴影、英雄卡加深加光晕；完成打勾有弹出动画，数字会滚动，新建按钮会旋转。"},
                 {"v4.4", "规划模块重构：日历顶栏一行式，点标题跳转日期；桌面小组件 2×1 到 4×4 六种尺寸，内容随大小变化；诗词文学用内置宋体。"},
                 {"v4.3", "同步失败会自动间隔重试，有冲突时暂停自动同步；导入前先确认并保存快照，可恢复；修复导入丢收藏等问题；默认浅色主题；完成率只算已到期的，未来单列；文案精简。"},
@@ -10507,7 +10543,6 @@ public class MainActivity extends Activity {
                 containsInt(snoozeValues, selSnooze[0]) ? "" : String.valueOf(selSnooze[0]),
                 15, false);
         snoozeCustom.setInputType(InputType.TYPE_CLASS_NUMBER);
-        snoozeCustom.setBackground(rounded(SOFT2, dp(16), 0));
         snoozeCustom.setPadding(dp(16), dp(13), dp(16), dp(13));
         for (int i = 0; i < snoozeValues.length; i++) {
             final int value = snoozeValues[i];
@@ -10782,7 +10817,6 @@ public class MainActivity extends Activity {
         sheet.addView(formLabel("提醒内容"));
         final EditText titleInput = modernInput("如：喝水 / 起来活动",
                 presetTitle == null ? "" : presetTitle, 16, true);
-        titleInput.setBackground(rounded(SOFT2, dp(16), 0));
         titleInput.setPadding(dp(16), dp(14), dp(16), dp(14));
         sheet.addView(titleInput);
 
@@ -10796,7 +10830,6 @@ public class MainActivity extends Activity {
                 presetMinutes > 0 && !containsInt(minuteOptions, presetMinutes)
                         ? String.valueOf(presetMinutes) : "", 15, false);
         customInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        customInput.setBackground(rounded(SOFT2, dp(16), 0));
         customInput.setPadding(dp(16), dp(13), dp(16), dp(13));
         for (int i = 0; i < minuteOptions.length; i++) {
             final int value = minuteOptions[i];
@@ -12006,7 +12039,6 @@ public class MainActivity extends Activity {
         daysValue.setPadding(0, 0, 0, 0);
         final EditText daysInput = modernInput("自定义天数，如 10", "", 15, false);
         daysInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        daysInput.setBackground(rounded(SOFT2, dp(16), 0));
         daysInput.setPadding(dp(16), dp(13), dp(16), dp(13));
         final List<TextView> dayChips = new ArrayList<>();
         final int[] dayOptions = {6, 7, 10, 14, 30};
@@ -12107,7 +12139,6 @@ public class MainActivity extends Activity {
         TextView monthlyText = tv("每月 " + dueDayOfMonth + " 日同一时间提醒"
                 + "（当月没有这一天时，顺延到该月最后一天附近）", 14.5f, INK, false);
         monthlyText.setPadding(dp(14), dp(14), dp(14), dp(14));
-        monthlyText.setBackground(rounded(SOFT2, dp(16), 0));
         monthlyText.setLineSpacing(dp(3), 1f);
         monthlyPanel.addView(monthlyText);
         sheet.addView(monthlyPanel);
@@ -12179,7 +12210,7 @@ public class MainActivity extends Activity {
         sheet.setPadding(dp(20), dp(8), dp(20), dp(22));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(CARD);
-        bg.setCornerRadii(new float[]{dp(20), dp(20), dp(20), dp(20), dp(20), dp(20), dp(20), dp(20)});
+        bg.setCornerRadii(new float[]{dp(26), dp(26), dp(26), dp(26), dp(26), dp(26), dp(26), dp(26)});
         sheet.setBackground(bg);
         // header row: grab handle (drag down to dismiss) + close button.
         // v2.9: panels must be easy to close — X, outside tap, swipe down.
@@ -12269,8 +12300,8 @@ public class MainActivity extends Activity {
         outer.setPadding(dp(20), dp(8), dp(20), dp(22));
         GradientDrawable outerBg = new GradientDrawable();
         outerBg.setColor(CARD);
-        outerBg.setCornerRadii(new float[]{dp(20), dp(20), dp(20), dp(20),
-                dp(20), dp(20), dp(20), dp(20)});
+        outerBg.setCornerRadii(new float[]{dp(26), dp(26), dp(26), dp(26),
+                dp(26), dp(26), dp(26), dp(26)});
         outer.setBackground(outerBg);
         if (sheet instanceof LinearLayout
                 && ((LinearLayout) sheet).getChildCount() > 0) {
@@ -12627,12 +12658,41 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setPadding(dp(20), dp(20), dp(20), dp(18));
         FrameLayout iconWrap = new FrameLayout(this);
-        iconWrap.setBackground(rounded(SOFT, dp(22), 0));
-        ImageView iv = icon(iconRes, TEAL, 21);
-        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(21), dp(21));
+        iconWrap.setBackground(new Drawable() {
+            @Override public void draw(Canvas canvas) {
+                Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+                ring.setStyle(Paint.Style.STROKE);
+                float cx = getBounds().centerX(), cy = getBounds().centerY();
+                for (int i = 0; i < 3; i++) {
+                    ring.setColor(accentAlpha(0x2E - i * 0x0C));
+                    ring.setStrokeWidth(dpf(1.2f));
+                    canvas.drawCircle(cx, cy, dpf(24 + i * 9), ring);
+                }
+                Paint core = new Paint(Paint.ANTI_ALIAS_FLAG);
+                core.setShader(new android.graphics.RadialGradient(cx, cy, dpf(30),
+                        accentAlpha(0x59), accentAlpha(0x14),
+                        android.graphics.Shader.TileMode.CLAMP));
+                canvas.drawCircle(cx, cy, dpf(30), core);
+            }
+            @Override public void setAlpha(int a) { }
+            @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+            @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        });
+        ImageView iv = icon(iconRes, TEAL_DEEP, 26);
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(26), dp(26));
         ivLp.gravity = Gravity.CENTER;
         iconWrap.addView(iv, ivLp);
-        LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        if (dur(1) > 0) {
+            iconWrap.animate().translationY(-dpf(4f)).setDuration(dur(1400))
+                    .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator())
+                    .withEndAction(new Runnable() {
+                        @Override public void run() {
+                            iconWrap.animate().translationY(0)
+                                    .setDuration(dur(1400)).start();
+                        }
+                    }).start();
+        }
+        LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(dp(84), dp(84));
         wrapLp.gravity = Gravity.CENTER_HORIZONTAL;
         card.addView(iconWrap, wrapLp);
         TextView t = tv(title, 16, INK, true);
@@ -12671,7 +12731,7 @@ public class MainActivity extends Activity {
             btn.setBackground(ripple(accentGradient(dp(14)), 0x33FFFFFF));
             btn.setElevation(dpf(4f));
         } else {
-            btn.setBackground(ripple(rounded(SOFT2, dp(12), 0), accentAlpha(0x1A)));
+            btn.setBackground(ripple(rounded(SOFT, dp(14), 0), accentAlpha(0x1A)));
         }
         if (iconRes != 0) {
             ImageView iv = icon(iconRes, primary ? ON_ACCENT : TEAL_DEEP, 15);
@@ -12731,9 +12791,17 @@ public class MainActivity extends Activity {
         e.setFontFeatureSettings("tnum");
         e.setTextColor(INK);
         if (bold) e.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        e.setBackground(rounded(SOFT2, dp(10), 0));
-        e.setPadding(dp(12), dp(10), dp(12), dp(10));
+        e.setBackground(inputBg(false));
+        e.setPadding(dp(14), dp(11), dp(14), dp(11));
         e.setSingleLine(false);
+        e.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View v, boolean hasFocus) {
+                v.setBackground(inputBg(hasFocus));
+                v.animate().scaleX(hasFocus ? 1.01f : 1f)
+                        .scaleY(hasFocus ? 1.01f : 1f)
+                        .setDuration(dur(160)).setInterpolator(appleEase()).start();
+            }
+        });
         return e;
     }
 
@@ -12805,12 +12873,15 @@ public class MainActivity extends Activity {
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
         pill.setPadding(dp(14), dp(14), dp(14), dp(14));
-        pill.setBackground(ripple(rounded(SOFT2, dp(16), 0), accentAlpha(0x1A)));
+        pill.setBackground(ripple(inputBg(false), accentAlpha(0x1A)));
         ImageView iv = icon(iconRes, TEAL, 18);
         pill.addView(iv, new LinearLayout.LayoutParams(dp(18), dp(18)));
         TextView t = tv(text, 15, INK, true);
         t.setPadding(dp(9), 0, 0, 0);
-        pill.addView(t);
+        pill.addView(t, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView chev = icon(R.drawable.ic_chevron, FAINT, 16);
+        pill.addView(chev, new LinearLayout.LayoutParams(dp(16), dp(16)));
         feedback(pill);
         return pill;
     }
@@ -12834,7 +12905,112 @@ public class MainActivity extends Activity {
         return String.format("%02d:%02d", minuteOfDay / 60, minuteOfDay % 60);
     }
 
+    // ---------- v4.6 unified component library ----------
+    private GradientDrawable inputBg(boolean focused) {
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                darkMode ? new int[]{0xFF2A2A2E, 0xFF232327}
+                        : new int[]{0xFFFFFFFF, tint(TEAL_BRIGHT, 0.93f)});
+        d.setCornerRadius(dp(14) * cornerPct / 100f);
+        d.setStroke(Math.max(1, dp(focused ? 2 : 1)),
+                focused ? TEAL : (darkMode ? 0x33FFFFFF : 0x240B6B6B));
+        return d;
+    }
+    /** Styled slider: thick rounded track + big white thumb with teal ring. */
+    private void styleSeekBar(SeekBar seek) {
+        try {
+            GradientDrawable track = new GradientDrawable();
+            track.setColor(darkMode ? 0xFF3A3A3E : SOFT2);
+            track.setCornerRadius(dp(4));
+            track.setSize(0, dp(8));
+            GradientDrawable fill = new GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{TEAL_BRIGHT, ACCENT_FILL});
+            fill.setCornerRadius(dp(4));
+            fill.setSize(0, dp(8));
+            android.graphics.drawable.ClipDrawable clip =
+                    new android.graphics.drawable.ClipDrawable(fill,
+                            Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+            android.graphics.drawable.LayerDrawable layers =
+                    new android.graphics.drawable.LayerDrawable(
+                            new Drawable[]{track, clip});
+            layers.setId(0, android.R.id.background);
+            layers.setId(1, android.R.id.progress);
+            seek.setProgressDrawable(layers);
+            GradientDrawable thumb = new GradientDrawable();
+            thumb.setShape(GradientDrawable.OVAL);
+            thumb.setColor(Color.WHITE);
+            thumb.setStroke(dp(3), TEAL);
+            thumb.setSize(dp(26), dp(26));
+            seek.setThumb(thumb);
+            seek.setSplitTrack(false);
+            seek.setPadding(dp(14), dp(14), dp(14), dp(14));
+            seek.setMinimumHeight(dp(48));
+        } catch (Exception ignored) { }
+    }
+    private String fmtBytes(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024)
+            return String.format("%.0f KB", bytes / 1024.0);
+        return String.format("%.2f MB", bytes / 1048576.0);
+    }
+    private long localDataBytes(JSONObject root) {
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "qingyouji.json");
+            if (f.exists() && f.length() > 0) return f.length();
+        } catch (Exception ignored) { }
+        try { return root.toString().getBytes("UTF-8").length; }
+        catch (Exception e) { return root.toString().length(); }
+    }
+    private int totalRecordCount(JSONObject root) {
+        String[] keys = {"plans","history","timers","health","workouts","courses",
+                "diary","timings","habits","expenses","countdowns","notes"};
+        int n = 0;
+        for (String k : keys) {
+            org.json.JSONArray a = root.optJSONArray(k);
+            if (a != null) n += a.length();
+        }
+        return n;
+    }
+
     private void toast(String text) {
-        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+        try {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.HORIZONTAL);
+            box.setGravity(Gravity.CENTER_VERTICAL);
+            box.setPadding(dp(16), dp(12), dp(18), dp(12));
+            box.setBackground(glassBg(dp(24)));
+            box.setElevation(dpf(6f));
+            boolean error = text.contains("失败") || text.contains("错误")
+                    || text.contains("无法") || text.contains("请先")
+                    || text.contains("请填写") || text.contains("先写")
+                    || text.contains("先填");
+            FrameLayout dot = new FrameLayout(this);
+            if (error) {
+                GradientDrawable rd = new GradientDrawable(
+                        GradientDrawable.Orientation.TL_BR,
+                        new int[]{0xFFE5484D, 0xFFC62F35});
+                rd.setCornerRadius(dp(12));
+                dot.setBackground(rd);
+            } else {
+                dot.setBackground(accentGradient(dp(12)));
+            }
+            ImageView ck = icon(error ? R.drawable.ic_close : R.drawable.ic_check,
+                    ON_ACCENT, 13);
+            FrameLayout.LayoutParams ckLp = new FrameLayout.LayoutParams(dp(13), dp(13));
+            ckLp.gravity = Gravity.CENTER;
+            dot.addView(ck, ckLp);
+            box.addView(dot, new LinearLayout.LayoutParams(dp(24), dp(24)));
+            TextView t = tv(text, 14.5f, INK, true);
+            t.setPadding(dp(10), 0, 0, 0);
+            box.addView(t);
+            Toast toast = new Toast(this);
+            toast.setDuration(text.length() > 18 ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT);
+            toast.setView(box);
+            toast.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, dp(110));
+            toast.show();
+        } catch (Exception e) {
+            Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+        }
     }
 }
