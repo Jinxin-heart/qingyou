@@ -20,12 +20,56 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
-/** Full-screen reminder popup. The user must manually choose an action to close it. */
+/**
+ * Full-screen reminder popup (background/locked case). Reminders that fire
+ * close together queue up and are shown one by one; handling one reveals
+ * the next so none expires unseen. The X closes with a brief snooze.
+ */
 public class PopupActivity extends Activity {
     private String type;
     private String id;
     private int[] accent = Store.ACCENTS[0];
     private boolean dark = false;
+    private TextView queueBadge;
+    private static PopupActivity instance;
+
+    /** If a popup is already open, refresh its queue badge. */
+    public static boolean refreshQueueBadge() {
+        PopupActivity a = instance;
+        if (a == null) return false;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() { a.updateQueueBadge(); }
+        });
+        return true;
+    }
+
+    private void updateQueueBadge() {
+        if (queueBadge == null) return;
+        int n = Store.reminderQueue(Store.load(this)).length();
+        queueBadge.setText(n > 1 ? "后面还有 " + (n - 1) + " 条提醒，处理完这条就轮到它" : "");
+        queueBadge.setVisibility(n > 1 ? View.VISIBLE : View.GONE);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
+
+    /** After handling the current reminder: show next queued, else finish. */
+    private void advanceQueue() {
+        JSONObject root = Store.load(this);
+        Store.removeQueuedReminder(root, type, id);
+        Store.save(this, root);
+        JSONObject next = Store.peekReminder(Store.load(this));
+        if (next == null) {
+            finish();
+        } else {
+            type = next.optString("type", "plan");
+            id = next.optString("id", "");
+            buildUi();
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -42,6 +86,17 @@ public class PopupActivity extends Activity {
         id = getIntent().getStringExtra(Scheduler.EXTRA_ID);
         if (type == null) type = "plan";
         if (id == null) id = "";
+        instance = this;
+        // Show the queue head (earliest unhandled), not necessarily this intent.
+        JSONObject head = Store.peekReminder(Store.load(this));
+        if (head != null) {
+            type = head.optString("type", type);
+            id = head.optString("id", id);
+        }
+        buildUi();
+    }
+
+    private void buildUi() {
 
         JSONObject root = Store.load(this);
         final JSONObject settings = Store.settings(root);
@@ -132,6 +187,43 @@ public class PopupActivity extends Activity {
         kicker.setPadding(0, dp(18), 0, 0);
         card.addView(kicker);
 
+        queueBadge = new TextView(this);
+        queueBadge.setTextSize(13);
+        queueBadge.setTextColor(accent[0]);
+        queueBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        queueBadge.setGravity(Gravity.CENTER);
+        queueBadge.setPadding(0, dp(6), 0, 0);
+        queueBadge.setVisibility(View.GONE);
+        card.addView(queueBadge);
+        updateQueueBadge();
+
+        // close X: brief snooze, item stays pending (never expires unseen)
+        TextView closeX = new TextView(this);
+        closeX.setText("✕");
+        closeX.setTextSize(17);
+        closeX.setTextColor(dark ? 0xFF9DB3AF : 0xFF6E8380);
+        closeX.setGravity(Gravity.CENTER);
+        GradientDrawable closeBg = new GradientDrawable();
+        closeBg.setShape(GradientDrawable.OVAL);
+        closeBg.setColor(dark ? 0xFF1C2E36 : 0xFFEFF7F5);
+        closeX.setBackground(closeBg);
+        closeX.setContentDescription("关闭，5 分钟后再提醒");
+        FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(dp(38), dp(38));
+        closeLp.gravity = Gravity.TOP | Gravity.END;
+        closeLp.setMargins(0, dp(14), dp(14), 0);
+        backdrop.addView(closeX, closeLp);
+        closeX.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int brief = "test".equals(type) ? 1 : 5;
+                if ("test".equals(type)) Scheduler.snoozeTest(PopupActivity.this);
+                else if ("timer".equals(type)) Scheduler.snoozeTimer(PopupActivity.this, id, brief);
+                else Scheduler.snoozePlan(PopupActivity.this, id, brief);
+                Toast.makeText(PopupActivity.this,
+                        brief + " 分钟后再提醒你", Toast.LENGTH_SHORT).show();
+                advanceQueue();
+            }
+        });
+
         TextView titleView = new TextView(this);
         titleView.setText(title);
         titleView.setTextSize(27);
@@ -157,9 +249,9 @@ public class PopupActivity extends Activity {
                 else if ("timer".equals(type)) Scheduler.completeTimer(PopupActivity.this, id);
                 else Scheduler.completePlan(PopupActivity.this, id);
                 Toast.makeText(PopupActivity.this,
-                        "test".equals(type) ? "测试完成" : "已记录完成，记入统计",
+                        "test".equals(type) ? "测试完成" : "已记录完成，保留在今天安排里",
                         Toast.LENGTH_SHORT).show();
-                finish();
+                advanceQueue();
             }
         }));
         card.addView(makeButton(Store.labelSnooze(settings) + " · " + snoozeMin + " 分钟", false,
@@ -175,7 +267,7 @@ public class PopupActivity extends Activity {
                         }
                         Toast.makeText(PopupActivity.this,
                                 snoozeMin + " 分钟后再提醒你", Toast.LENGTH_SHORT).show();
-                        finish();
+                        advanceQueue();
                     }
                 }));
         card.addView(makeButton(Store.labelSkip(settings), false, new View.OnClickListener() {
@@ -187,7 +279,7 @@ public class PopupActivity extends Activity {
                 Toast.makeText(PopupActivity.this,
                         "test".equals(type) ? "测试已关闭" : "好，今天跳过它",
                         Toast.LENGTH_SHORT).show();
-                finish();
+                advanceQueue();
             }
         }));
 
@@ -214,9 +306,13 @@ public class PopupActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        // Must pick an action — no silent dismissal.
-        JSONObject st = Store.settings(Store.load(this));
-        Toast.makeText(this, "请选择：" + Store.labelDo(st) + "、" + Store.labelSnooze(st) + "，或" + Store.labelSkip(st), Toast.LENGTH_SHORT).show();
+        // Back = brief snooze (same as the X), never silent expiry.
+        int brief = "test".equals(type) ? 1 : 5;
+        if ("test".equals(type)) Scheduler.snoozeTest(this);
+        else if ("timer".equals(type)) Scheduler.snoozeTimer(this, id, brief);
+        else Scheduler.snoozePlan(this, id, brief);
+        Toast.makeText(this, brief + " 分钟后再提醒你", Toast.LENGTH_SHORT).show();
+        advanceQueue();
     }
 
     private TextView makeButton(String text, boolean primary, View.OnClickListener listener) {

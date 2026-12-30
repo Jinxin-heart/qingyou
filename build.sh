@@ -17,7 +17,7 @@ OUT_DIR="${OUT_DIR:-$HOME/workspace/your_files/qingyouji}"
 FLAVOR="${FLAVOR:-normal}"
 if [ "$FLAVOR" = "dev" ]; then
   PKG="com.jin.qingyouji.dev"
-  APP_LABEL="青悠记·开发"
+  APP_LABEL="青悠记"
   APK="$OUT_DIR/青悠记-开发者版.apk"
   DEV_FLAG=true
 else
@@ -41,7 +41,7 @@ cat > "$BUILD/gen/com/jin/qingyouji/BuildConfig.java" <<EOF
 package com.jin.qingyouji;
 public final class BuildConfig {
     public static final boolean DEV = $DEV_FLAG;
-    public static final String VERSION = "2.1";
+    public static final String VERSION = "2.2";
 }
 EOF
 
@@ -57,8 +57,8 @@ echo "== aapt2 link =="
   --java "$BUILD/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 12 \
-  --version-name 2.1 \
+  --version-code 13 \
+  --version-name 2.2 \
   "$BUILD/compiled/res.zip"
 
 echo "== javac =="

@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
             GREEN = 0xFF2FBF8F; GREEN_SOFT = 0xFF1C332A;
         } else {
             BG = 0xFFF3FAF9; CARD = Color.WHITE; INK = 0xFF102A2C;
-            MUTED = 0xFF5B7A7C; FAINT = 0xFF93B3B2;
+            MUTED = 0xFF40605F; FAINT = 0xFF557572;
             SOFT = 0xFFD9F6F3; SOFT2 = 0xFFE7F4F2; LINE = 0xFFD3E9E6;
             AMBER = 0xFFE08A1E; AMBER_SOFT = 0xFFFFF1DE;
             RED = 0xFFD9534A; RED_SOFT = 0xFFFDECEA;
@@ -105,6 +105,14 @@ public class MainActivity extends Activity {
 
     private LinearLayout content;
     private ScrollView pageScroll;
+    private FrameLayout shell;
+    private View reminderBanner;
+    private boolean resumed = false;
+    private static MainActivity instance;
+    private boolean syncing = false;
+    private final android.os.Handler mainHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable pendingAutoPush;
     private int lastRenderedTab = -1;
     private boolean firstRender = true;
     private TextView headerDate;
@@ -191,24 +199,54 @@ public class MainActivity extends Activity {
         scroll.setVerticalScrollBarEnabled(false);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        int sidePad = isLandscape() ? dp(72) : dp(20);
-        content.setPadding(sidePad, dp(6), sidePad, dp(40));
+        int sidePad = isLandscape() ? dp(72) : dp(16);
+        content.setPadding(sidePad, dp(8), sidePad, dp(32));
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         root.addView(buildBottomNav());
-        FrameLayout shell = new FrameLayout(this);
+        shell = new FrameLayout(this);
         shell.setBackgroundColor(BG);
         shell.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         buildDrawer(shell);
         setContentView(shell);
+        instance = this;
 
         requestNotificationPermissionIfNeeded();
         Scheduler.rescheduleAll(this);
         render();
+        // optional GitHub sync (off by default): pull on open
+        JSONObject syncCfg = Store.loadSyncConfig(this);
+        if (GitHubSync.isConfigured(syncCfg)
+                && syncCfg.optBoolean("autoPull", true)) {
+            syncNow(false);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
+
+    /** Called by ReminderReceiver when a reminder fires. If the app is in
+     *  the foreground, show a dismissible in-app banner instead of taking
+     *  over the screen. Returns true when handled in-app. */
+    public static boolean deliverReminderInApp() {
+        MainActivity a = instance;
+        if (a == null || !a.resumed) return false;
+        a.mainHandler.post(new Runnable() {
+            @Override public void run() {
+                if (a.resumed) {
+                    a.showReminderBanner();
+                    a.render();
+                }
+            }
+        });
+        return true;
     }
 
     @Override
@@ -253,8 +291,15 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         if (content == null) return;
         String before = paletteSignature;
         applyPalette();
@@ -263,6 +308,7 @@ public class MainActivity extends Activity {
             return;
         }
         render();
+        showReminderBanner();
     }
 
     private void requestNotificationPermissionIfNeeded() {
@@ -279,7 +325,7 @@ public class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(14), dp(18), dp(20), dp(10));
+        header.setPadding(dp(12), dp(12), dp(16), dp(8));
 
         FrameLayout menuBtn = new FrameLayout(this);
         menuBtn.setBackground(ripple(rounded(SOFT2, dp(22), 0), accentAlpha(0x1A)));
@@ -292,7 +338,7 @@ public class MainActivity extends Activity {
         menuBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openDrawer(); }
         });
-        LinearLayout.LayoutParams menuLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        LinearLayout.LayoutParams menuLp = new LinearLayout.LayoutParams(dp(48), dp(48));
         menuLp.setMargins(0, 0, dp(10), 0);
         header.addView(menuBtn, menuLp);
 
@@ -333,7 +379,7 @@ public class MainActivity extends Activity {
         plus.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { switchTab(4); }
         });
-        header.addView(plus, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        header.addView(plus, new LinearLayout.LayoutParams(dp(48), dp(48)));
         return header;
     }
 
@@ -506,6 +552,8 @@ public class MainActivity extends Activity {
         else if (currentTab == 14) renderCountdowns(root);
         else if (currentTab == 15) renderNotes(root);
         else if (currentTab == 16) renderWeekly(root);
+        else if (currentTab == 17 && BuildConfig.DEV) renderDevParams(root);
+        else if (currentTab == 18 && BuildConfig.DEV) renderDevTools(root);
         else renderSettings(root);
         lastRenderedTab = currentTab;
         if (monthAnimDir != 0 && content.getChildCount() > 0) {
@@ -522,6 +570,27 @@ public class MainActivity extends Activity {
             animateContentIn();
         }
         firstRender = false;
+        scheduleAutoPushCheck();
+    }
+
+    /** Debounced auto-push: after data changes (render follows most
+     *  mutations), push to GitHub if enabled and local data diverged. */
+    private void scheduleAutoPushCheck() {
+        JSONObject cfg = Store.loadSyncConfig(this);
+        if (!GitHubSync.isConfigured(cfg) || !cfg.optBoolean("autoPush", true)) return;
+        if (pendingAutoPush != null) mainHandler.removeCallbacks(pendingAutoPush);
+        pendingAutoPush = new Runnable() {
+            @Override public void run() {
+                JSONObject c = Store.loadSyncConfig(MainActivity.this);
+                if (!GitHubSync.isConfigured(c)
+                        || !c.optBoolean("autoPush", true) || syncing) return;
+                String localHash = Store.dataHash(Store.load(MainActivity.this));
+                if (!localHash.equals(c.optString("baseLocalHash", ""))) {
+                    syncNow(false);
+                }
+            }
+        };
+        mainHandler.postDelayed(pendingAutoPush, 3000);
     }
 
     /** Apple-style entrance: content fades in with a gentle rise, cards stagger. */
@@ -567,20 +636,16 @@ public class MainActivity extends Activity {
         }
         List<JSONObject> focus = Store.todayFocusList(root, now,
                 Store.paramInt(Store.settings(root), "todayFocusCount", 5, 3, 10));
-        int upcomingShown = focus.size() - todayPending.size();
+        int upcomingShown = Math.max(0, focus.size() - todayPending.size());
         int overdueCount = 0;
         for (JSONObject plan : todayPending) if (plan.optLong("due") < now) overdueCount++;
 
-        List<JSONObject> doneList = new ArrayList<>();
-        JSONArray history = Store.history(root);
-        for (int i = history.length() - 1; i >= 0; i--) {
-            JSONObject h = history.optJSONObject(i);
-            if (h != null && h.optLong("completedAt") >= startToday) doneList.add(h);
-        }
+        int focusCount = Store.paramInt(Store.settings(root), "todayFocusCount", 5, 3, 10);
+        List<JSONObject> todayEntries = Store.todayScheduleEntries(root, now, focusCount);
         int doneToday = 0, skippedToday = 0;
-        for (JSONObject h : doneList) {
-            if (Store.ST_SKIPPED.equals(Store.historyStatus(h))) skippedToday++;
-            else doneToday++;
+        for (JSONObject e : Store.scheduleEntriesOnDay(root, startToday)) {
+            if (Store.ST_DONE.equals(e.optString("status"))) doneToday++;
+            else if (Store.ST_SKIPPED.equals(e.optString("status"))) skippedToday++;
         }
         int processedToday = doneToday + skippedToday;
         int totalToday = processedToday + todayPending.size();
@@ -591,60 +656,75 @@ public class MainActivity extends Activity {
         TextView dateTitle = tv((calNow.get(Calendar.MONTH) + 1) + "月"
                 + calNow.get(Calendar.DAY_OF_MONTH) + "日 "
                 + Store.weekdayName(Store.dowMon1(calNow)), 29, INK, true);
-        dateTitle.setPadding(dp(2), dp(10), 0, dp(2));
+        dateTitle.setPadding(dp(2), dp(6), 0, dp(1));
         content.addView(dateTitle);
         String subText = greeting() + "，jin"
                 + (todayPending.isEmpty() ? " · 今天没有待办"
                         : " · 今天还有 " + todayPending.size() + " 件事");
         TextView greetSub = tv(subText, 13.5f, MUTED, false);
-        greetSub.setPadding(dp(2), 0, 0, dp(14));
+        greetSub.setPadding(dp(2), 0, 0, dp(12));
         content.addView(greetSub);
 
         content.addView(segmentTabs());
 
-        // ---- hero card: current/next task ----
-        LinearLayout hero = new LinearLayout(this);
+        // ---- hero card: current/next task (rich gradient + decor) ----
+        HeroLayout hero = new HeroLayout();
         hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setPadding(dp(22), dp(20), dp(22), dp(16));
-        hero.setBackground(gradient(ACCENT_A, ACCENT_B, dp(28)));
-        hero.setElevation(dp(6));
+        hero.setPadding(dp(20), dp(18), dp(20), dp(14));
+        GradientDrawable heroBg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{TEAL_DEEP, ACCENT_A, ACCENT_B});
+        heroBg.setCornerRadius(dp(28));
+        hero.setBackground(heroBg);
+        hero.setElevation(dp(8));
+        hero.setClipToOutline(true);
         if (!focus.isEmpty()) {
             final JSONObject cur = focus.get(0);
             boolean isCurrent = cur.optLong("due") <= now;
+            LinearLayout slotRow = new LinearLayout(this);
+            slotRow.setOrientation(LinearLayout.HORIZONTAL);
+            slotRow.setGravity(Gravity.CENTER_VERTICAL);
             TextView slot = tv((isCurrent ? "当前任务" : "下一件事") + " · "
                     + (Store.sameDay(cur.optLong("due"), now) ? "今天 "
                             : Store.fmtDate(cur.optLong("due")) + " ")
-                    + Store.fmtTime(cur.optLong("due"))
-                    + " · " + cur.optString("category", "其他"),
-                    12.5f, 0xE6FFFFFF, true);
-            slot.setPadding(0, 0, 0, 0);
-            hero.addView(slot);
-            TextView heroTitle = tv(cur.optString("title"), 26, Color.WHITE, true);
-            heroTitle.setPadding(0, dp(6), 0, 0);
+                    + Store.fmtTime(cur.optLong("due")),
+                    12.5f, Color.WHITE, true);
+            slot.setPadding(dp(11), dp(5), dp(11), dp(5));
+            slot.setBackground(rounded(0x33FFFFFF, dp(14), 0));
+            slotRow.addView(slot);
+            TextView catChip = tv(cur.optString("category", "其他")
+                    + " · " + Store.repeatLabel(cur), 12, 0xE6FFFFFF, false);
+            catChip.setPadding(dp(10), 0, 0, 0);
+            slotRow.addView(catChip);
+            hero.addView(slotRow);
+            TextView heroTitle = tv(cur.optString("title"), 27, Color.WHITE, true);
+            heroTitle.setPadding(dp(2), dp(10), dp(56), 0);
             heroTitle.setMaxLines(2);
             heroTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
             hero.addView(heroTitle);
             long diffMin = (cur.optLong("due") - now) / 60000;
             String remain = diffMin < 0
                     ? "已逾期 " + fmtDurationCn(-diffMin * 60)
-                    : "还有 " + fmtDurationCn(Math.max(60, diffMin * 60));
+                    : diffMin == 0 ? "马上开始"
+                    : "还有 " + fmtDurationCn(diffMin * 60);
             LinearLayout remainRow = new LinearLayout(this);
             remainRow.setOrientation(LinearLayout.HORIZONTAL);
             remainRow.setGravity(Gravity.CENTER_VERTICAL);
-            remainRow.setPadding(0, dp(8), 0, 0);
+            remainRow.setPadding(0, dp(6), 0, 0);
             TextView remainTv = tv(remain, 21, Color.WHITE, true);
-            remainTv.setPadding(0, 0, 0, 0);
+            remainTv.setPadding(dp(2), 0, 0, 0);
             remainRow.addView(remainTv, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             TextView doneBtn = tv("✓ 完成", 15, TEAL_DEEP, true);
             doneBtn.setGravity(Gravity.CENTER);
             doneBtn.setPadding(dp(20), dp(11), dp(20), dp(11));
             doneBtn.setBackground(ripple(rounded(Color.WHITE, dp(24), 0), accentAlpha(0x22)));
+            doneBtn.setElevation(dp(4));
             feedback(doneBtn);
             doneBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     Scheduler.completePlan(MainActivity.this, cur.optString("id"));
-                    toast("已完成，记入统计");
+                    toast("已完成，保留在今天安排里");
                     render();
                 }
             });
@@ -652,27 +732,48 @@ public class MainActivity extends Activity {
             hero.addView(remainRow);
             for (int i = 1; i < Math.min(3, focus.size()); i++) {
                 JSONObject nx = focus.get(i);
+                LinearLayout nxRow = new LinearLayout(this);
+                nxRow.setOrientation(LinearLayout.HORIZONTAL);
+                nxRow.setGravity(Gravity.CENTER_VERTICAL);
+                nxRow.setPadding(dp(2), dp(7), 0, 0);
+                View dot = new View(this);
+                GradientDrawable dd = new GradientDrawable();
+                dd.setShape(GradientDrawable.OVAL);
+                dd.setColor(0xB3FFFFFF);
+                dot.setBackground(dd);
+                nxRow.addView(dot, new LinearLayout.LayoutParams(dp(7), dp(7)));
                 TextView nxTv = tv("接下来 " + Store.fmtTime(nx.optLong("due"))
                         + " · " + nx.optString("title"), 13, 0xE6FFFFFF, false);
-                nxTv.setPadding(0, dp(7), 0, 0);
+                nxTv.setPadding(dp(9), 0, 0, 0);
                 nxTv.setMaxLines(1);
                 nxTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                hero.addView(nxTv);
+                nxRow.addView(nxTv);
+                hero.addView(nxRow);
             }
         } else {
+            TextView slot = tv(totalToday > 0 ? "今日已完成" : "今日待安排",
+                    12.5f, Color.WHITE, true);
+            slot.setPadding(dp(11), dp(5), dp(11), dp(5));
+            slot.setBackground(rounded(0x33FFFFFF, dp(14), 0));
+            LinearLayout slotRow = new LinearLayout(this);
+            slotRow.setOrientation(LinearLayout.HORIZONTAL);
+            slotRow.addView(slot);
+            hero.addView(slotRow);
             TextView heroTitle = tv(totalToday > 0 ? "今天的都处理完了" : "今天还没有安排",
-                    24, Color.WHITE, true);
-            heroTitle.setPadding(0, 0, 0, 0);
+                    25, Color.WHITE, true);
+            heroTitle.setPadding(dp(2), dp(10), dp(40), 0);
             hero.addView(heroTitle);
-            TextView heroSub = tv("点底部中间的 ＋ 写一条新规划，或者去侧边栏记点什么",
+            TextView heroSub = tv(totalToday > 0
+                    ? "完成和跳过的都保留在下面安排里，可以改状态"
+                    : "点底部中间的 ＋ 写一条新规划，或者去侧边栏记点什么",
                     13.5f, 0xE6FFFFFF, false);
-            heroSub.setPadding(0, dp(6), 0, 0);
+            heroSub.setPadding(dp(2), dp(5), dp(40), 0);
             hero.addView(heroSub);
         }
         hero.addView(dayTimeline(focus, now));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        heroLp.setMargins(0, dp(14), 0, dp(6));
+        heroLp.setMargins(0, dp(12), 0, dp(4));
         hero.setLayoutParams(heroLp);
         content.addView(hero);
 
@@ -680,7 +781,7 @@ public class MainActivity extends Activity {
         LinearLayout schedHead = new LinearLayout(this);
         schedHead.setOrientation(LinearLayout.HORIZONTAL);
         schedHead.setGravity(Gravity.CENTER_VERTICAL);
-        schedHead.setPadding(0, dp(20), 0, dp(10));
+        schedHead.setPadding(0, dp(18), 0, dp(8));
         final long schedDayStart = schedDay == 0 ? startToday : Store.startOfDay(schedDay);
         final boolean schedIsToday = schedDayStart == startToday;
         String schedName = schedIsToday ? "今天安排"
@@ -690,12 +791,12 @@ public class MainActivity extends Activity {
         TextView schedTitle = tv(schedName, 19, INK, true);
         schedTitle.setPadding(dp(2), 0, 0, 0);
         schedHead.addView(schedTitle);
-        final List<JSONObject> dayPlans = schedIsToday
-                ? new ArrayList<JSONObject>() : Store.plansOnDay(root, schedDayStart);
+        final List<JSONObject> dayEntries = schedIsToday
+                ? todayEntries : Store.scheduleEntriesOnDay(root, schedDayStart);
         TextView schedCount = tv(schedIsToday
                 ? "  做完 " + doneToday + "/" + totalToday
                 + (skippedToday > 0 ? " · 已跳过 " + skippedToday : "")
-                : "  共 " + dayPlans.size() + " 条",
+                : "  共 " + dayEntries.size() + " 条",
                 13, MUTED, false);
         schedCount.setPadding(0, dp(3), 0, 0);
         schedHead.addView(schedCount, new LinearLayout.LayoutParams(0,
@@ -720,11 +821,11 @@ public class MainActivity extends Activity {
         }
 
         if (!schedIsToday) {
-            if (dayPlans.isEmpty()) {
+            if (dayEntries.isEmpty()) {
                 content.addView(emptyCard(R.drawable.ic_leaf,
                         "这一天还没有安排", "点下面为这一天新建一条规划"));
             } else {
-                for (JSONObject plan : dayPlans) content.addView(checklistRow(plan, now));
+                for (JSONObject e : dayEntries) content.addView(scheduleRow(e, now));
             }
             TextView addForDay = tv("＋ 为这一天新建规划", 14.5f, TEAL, true);
             addForDay.setGravity(Gravity.CENTER);
@@ -747,7 +848,7 @@ public class MainActivity extends Activity {
                 @Override public void onClick(View v) { schedDay = 0; render(); }
             });
             content.addView(backToday);
-        } else if (focus.isEmpty()) {
+        } else if (todayEntries.isEmpty()) {
             content.addView(emptyCard(R.drawable.ic_leaf,
                     "还没有规划", "写下你的第一条规划，或者先来个短时提醒"));
             LinearLayout quick = new LinearLayout(this);
@@ -778,15 +879,15 @@ public class MainActivity extends Activity {
             content.addView(quick);
         } else {
             boolean upcomingLabelShown = false;
-            for (JSONObject plan : focus) {
-                if (plan.optLong("due") >= endToday && !upcomingLabelShown) {
+            for (JSONObject e : todayEntries) {
+                if (e.optBoolean("upcoming") && !upcomingLabelShown) {
                     upcomingLabelShown = true;
-                    TextView upLabel = tv(todayPending.isEmpty()
+                    TextView upLabel = tv(todayPending.isEmpty() && processedToday == 0
                             ? "之后的安排" : "今天之后", 12.5f, FAINT, true);
                     upLabel.setPadding(dp(2), dp(12), 0, dp(8));
                     content.addView(upLabel);
                 }
-                content.addView(checklistRow(plan, now));
+                content.addView(scheduleRow(e, now));
             }
             if (upcomingShown > 0 && upcoming.size() > upcomingShown) {
                 TextView more = tv("之后还有 " + (upcoming.size() - upcomingShown)
@@ -798,39 +899,6 @@ public class MainActivity extends Activity {
                     @Override public void onClick(View v) { switchTab(4); }
                 });
                 content.addView(more);
-            }
-        }
-
-        if (processedToday > 0) {
-            LinearLayout doneHead = new LinearLayout(this);
-            doneHead.setOrientation(LinearLayout.HORIZONTAL);
-            doneHead.setGravity(Gravity.CENTER_VERTICAL);
-            doneHead.setPadding(dp(14), dp(14), dp(14), dp(14));
-            doneHead.setBackground(ripple(rounded(SOFT2, dp(16), 0), accentAlpha(0x14)));
-            feedback(doneHead);
-            ImageView ck = icon(R.drawable.ic_check, GREEN, 17);
-            doneHead.addView(ck, new LinearLayout.LayoutParams(dp(17), dp(17)));
-            TextView doneTitle = tv("今天已处理 " + processedToday + " 条（完成 "
-                    + doneToday + " · 已跳过 " + skippedToday + "）", 14.5f, INK, true);
-            doneTitle.setPadding(dp(9), 0, 0, 0);
-            doneHead.addView(doneTitle, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView arrow = tv(showCompletedToday ? "收起 ⌃" : "展开 ⌄", 13, MUTED, false);
-            arrow.setPadding(0, 0, 0, 0);
-            doneHead.addView(arrow);
-            doneHead.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    showCompletedToday = !showCompletedToday;
-                    render();
-                }
-            });
-            LinearLayout.LayoutParams dhLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            dhLp.setMargins(0, dp(10), 0, dp(12));
-            doneHead.setLayoutParams(dhLp);
-            content.addView(doneHead);
-            if (showCompletedToday) {
-                for (JSONObject h : doneList) content.addView(historyRow(h, false));
             }
         }
 
@@ -853,6 +921,276 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    /** Hero card with soft decorative circles/rings over the gradient. */
+    private class HeroLayout extends LinearLayout {
+        HeroLayout() { super(MainActivity.this); }
+        @Override protected void dispatchDraw(Canvas canvas) {
+            float w = getWidth(), h = getHeight();
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setColor(0x2EFFFFFF);
+            canvas.drawCircle(w - dp(6), -dp(46), dp(96), p);
+            p.setColor(0x1FFFFFFF);
+            canvas.drawCircle(w - dp(74), dp(26), dp(52), p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(14));
+            p.setColor(0x24FFFFFF);
+            canvas.drawCircle(w - dp(20), h - dp(6), dp(58), p);
+            p.setStrokeWidth(dp(2));
+            p.setColor(0x38FFFFFF);
+            canvas.drawCircle(w - dp(118), dp(44), dp(30), p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0x59FFFFFF);
+            canvas.drawCircle(w - dp(150), dp(30), dp(4), p);
+            canvas.drawCircle(w - dp(44), dp(88), dp(3), p);
+            canvas.drawCircle(dp(26), h - dp(30), dp(3), p);
+            super.dispatchDraw(canvas);
+        }
+    }
+
+    /** Schedule entry row: pending = checklist; done/skipped stay visible
+     *  greyed/struck with a status chip, tap to change status. */
+    private View scheduleRow(final JSONObject e, long now) {
+        String status = e.optString("status", Store.ST_PENDING);
+        if (Store.ST_PENDING.equals(status)) {
+            JSONObject plan = e.optJSONObject("plan");
+            if (plan != null) return checklistRow(plan, now, e.optLong("due"));
+        }
+        boolean skipped = Store.ST_SKIPPED.equals(status);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(13), dp(14), dp(13));
+        row.setBackground(ripple(rounded(SOFT2, dp(20), 0), accentAlpha(0x14)));
+        FrameLayout circle = new FrameLayout(this);
+        GradientDrawable cd = new GradientDrawable();
+        cd.setShape(GradientDrawable.OVAL);
+        cd.setColor(skipped ? FAINT : GREEN);
+        circle.setBackground(cd);
+        ImageView ck = icon(skipped ? R.drawable.ic_close : R.drawable.ic_check,
+                Color.WHITE, 15);
+        FrameLayout.LayoutParams ckLp = new FrameLayout.LayoutParams(dp(15), dp(15));
+        ckLp.gravity = Gravity.CENTER;
+        circle.addView(ck, ckLp);
+        FrameLayout circleHit = new FrameLayout(this);
+        FrameLayout.LayoutParams circleLp = new FrameLayout.LayoutParams(dp(28), dp(28));
+        circleLp.gravity = Gravity.CENTER;
+        circleHit.addView(circle, circleLp);
+        row.addView(circleHit, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(4), 0, dp(8), 0);
+        TextView title = tv(e.optString("title"), 16, MUTED, true);
+        title.setPadding(0, 0, 0, 0);
+        title.setMaxLines(1);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setPaintFlags(title.getPaintFlags()
+                | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
+        texts.addView(title);
+        long due = e.optLong("due");
+        String meta = (Store.sameDay(due, now) ? "今天 " : Store.fmtDate(due) + " ")
+                + Store.fmtTime(due) + " · " + e.optString("category", "其他")
+                + (skipped ? " · 已跳过"
+                        : " · 完成于 " + Store.fmtTime(e.optLong("completedAt")));
+        TextView metaTv = tv(meta, 12.5f, FAINT, false);
+        metaTv.setPadding(0, dp(2), 0, 0);
+        metaTv.setMaxLines(1);
+        metaTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(metaTv);
+        row.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView chip = chipView(skipped ? "已跳过 ▾" : "已完成 ▾",
+                skipped ? CARD : GREEN_SOFT, skipped ? MUTED : GREEN);
+        row.addView(chip);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(9));
+        row.setLayoutParams(lp);
+        feedback(row);
+        final JSONObject hist = e.optJSONObject("history");
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (hist != null) showHistoryStatusSheet(hist);
+            }
+        });
+        return row;
+    }
+
+
+    // ---------- in-app reminder banner (foreground) + queue ----------
+    private void hideReminderBanner() {
+        if (reminderBanner != null && shell != null) shell.removeView(reminderBanner);
+        reminderBanner = null;
+    }
+
+    /** Show the head of the reminder queue as a dismissible top banner.
+     *  One at a time; handling/closing it reveals the next queued reminder. */
+    private void showReminderBanner() {
+        if (shell == null || !resumed) return;
+        JSONObject root = Store.load(this);
+        final JSONObject entry = Store.peekReminder(root);
+        hideReminderBanner();
+        if (entry == null) return;
+        final String type = entry.optString("type");
+        final String id = entry.optString("id");
+        final int queued = Store.reminderQueue(root).length();
+        JSONObject settings = Store.settings(root);
+        final int snoozeMin = "test".equals(type) ? 1
+                : "timer".equals(type)
+                ? Store.timerSnooze(Store.findTimer(root, id))
+                : Store.planSnooze(Store.findPlan(root, id));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(13), dp(12), dp(13));
+        card.setBackground(rounded(CARD, dp(22), LINE));
+        card.setElevation(dp(24));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout bellWrap = new FrameLayout(this);
+        bellWrap.setBackground(gradient(ACCENT_A, ACCENT_B, dp(16)));
+        ImageView bell = icon(R.drawable.ic_bell, Color.WHITE, 17);
+        FrameLayout.LayoutParams bellLp = new FrameLayout.LayoutParams(dp(17), dp(17));
+        bellLp.gravity = Gravity.CENTER;
+        bellWrap.addView(bell, bellLp);
+        head.addView(bellWrap, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        TextView title = tv(entry.optString("title", "提醒"), 16, INK, true);
+        title.setPadding(dp(11), 0, dp(6), 0);
+        title.setMaxLines(1);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        head.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (queued > 1) {
+            TextView qChip = chipView("还有 " + (queued - 1) + " 条", SOFT, TEAL_DEEP);
+            head.addView(qChip);
+        }
+        FrameLayout close = new FrameLayout(this);
+        close.setBackground(ripple(rounded(SOFT2, dp(17), 0), accentAlpha(0x1A)));
+        ImageView closeIcon = icon(R.drawable.ic_close, MUTED, 15);
+        FrameLayout.LayoutParams ciLp = new FrameLayout.LayoutParams(dp(15), dp(15));
+        ciLp.gravity = Gravity.CENTER;
+        close.addView(closeIcon, ciLp);
+        feedback(close);
+        close.setContentDescription("关闭提醒，5 分钟后再提醒");
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                // Close = snooze briefly; the item stays pending, never expires.
+                dequeueEntry(type, id);
+                int brief = "test".equals(type) ? 1 : 5;
+                if ("test".equals(type)) Scheduler.snoozeTest(MainActivity.this);
+                else if ("timer".equals(type)) Scheduler.snoozeTimer(MainActivity.this, id, brief);
+                else Scheduler.snoozePlan(MainActivity.this, id, brief);
+                toast(brief + " 分钟后再提醒你");
+                hideReminderBanner();
+                render();
+                showReminderBanner();
+            }
+        });
+        head.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        card.addView(head);
+
+        String body = entry.optString("body", "");
+        if (!body.isEmpty()) {
+            TextView bodyTv = tv(body, 13, MUTED, false);
+            bodyTv.setPadding(dp(45), dp(3), dp(6), dp(2));
+            bodyTv.setMaxLines(2);
+            bodyTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            card.addView(bodyTv);
+        }
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, dp(10), dp(4), 0);
+        actions.addView(bannerAction(lblDo, true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dequeueEntry(type, id);
+                if ("test".equals(type)) Scheduler.cancelTest(MainActivity.this);
+                else if ("timer".equals(type)) Scheduler.completeTimer(MainActivity.this, id);
+                else Scheduler.completePlan(MainActivity.this, id);
+                toast("已完成，保留在今天安排里");
+                afterBannerAction();
+            }
+        }));
+        actions.addView(bannerAction(lblSnooze + "·" + snoozeMin + "分", false,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        dequeueEntry(type, id);
+                        if ("test".equals(type)) Scheduler.snoozeTest(MainActivity.this);
+                        else if ("timer".equals(type)) Scheduler.snoozeTimer(MainActivity.this, id, snoozeMin);
+                        else Scheduler.snoozePlan(MainActivity.this, id, snoozeMin);
+                        toast(snoozeMin + " 分钟后再提醒你");
+                        afterBannerAction();
+                    }
+                }));
+        actions.addView(bannerAction(lblSkip, false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dequeueEntry(type, id);
+                if ("test".equals(type)) Scheduler.cancelTest(MainActivity.this);
+                else if ("timer".equals(type)) Scheduler.skipTimer(MainActivity.this, id);
+                else Scheduler.skipPlan(MainActivity.this, id);
+                toast("好，今天跳过它");
+                afterBannerAction();
+            }
+        }));
+        card.addView(actions);
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        int side = isLandscape() ? dp(72) : dp(14);
+        lp.setMargins(side, dp(90), side, 0);
+        card.setLayoutParams(lp);
+        reminderBanner = card;
+        shell.addView(card);
+        card.setAlpha(0f);
+        card.setTranslationY(-dp(26));
+        card.animate().alpha(1f).translationY(0).setDuration(dur(300))
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+                .start();
+        if (Store.vibrateOn(settings)) {
+            try {
+                android.os.Vibrator vib = (android.os.Vibrator)
+                        getSystemService(VIBRATOR_SERVICE);
+                if (vib != null) vib.vibrate(android.os.VibrationEffect
+                        .createWaveform(new long[]{0, 250, 120, 250}, -1));
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private View bannerAction(String text, boolean primary,
+                              View.OnClickListener listener) {
+        TextView b = tv(text, 13.5f, primary ? Color.WHITE : TEAL_DEEP, true);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        b.setPadding(dp(4), dp(13), dp(4), dp(13));
+        b.setBackground(ripple(primary
+                ? gradient(ACCENT_A, ACCENT_B, dp(18))
+                : rounded(SOFT2, dp(18), 0),
+                primary ? 0x33FFFFFF : accentAlpha(0x1A)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(dp(3), 0, dp(3), 0);
+        b.setLayoutParams(lp);
+        feedback(b);
+        b.setOnClickListener(listener);
+        return b;
+    }
+
+    private void dequeueEntry(String type, String id) {
+        JSONObject root = Store.load(this);
+        Store.removeQueuedReminder(root, type, id);
+        Store.save(this, root);
+    }
+
+    private void afterBannerAction() {
+        hideReminderBanner();
+        render();
+        showReminderBanner(); // next queued reminder, if any
+    }
+
     /** Segmented tabs under the date title; switch to module pages. */
     private View segmentTabs() {
         LinearLayout track = new LinearLayout(this);
@@ -866,7 +1204,7 @@ public class MainActivity extends Activity {
             boolean selected = i == 0;
             TextView seg = tv(names[i], 14, selected ? TEAL_DEEP : MUTED, selected);
             seg.setGravity(Gravity.CENTER);
-            seg.setPadding(0, dp(9), 0, dp(9));
+            seg.setPadding(0, dp(12), 0, dp(12));
             if (selected) {
                 seg.setBackground(rounded(CARD, dp(20), 0));
                 seg.setElevation(dp(2));
@@ -958,17 +1296,17 @@ public class MainActivity extends Activity {
             wd.setPadding(0, 0, 0, 0);
             cell.addView(wd);
             FrameLayout numWrap = new FrameLayout(this);
-            if (isSelected) numWrap.setBackground(rounded(TEAL, dp(17), 0));
-            else if (isToday) numWrap.setBackground(rounded(SOFT, dp(17), 0));
+            if (isSelected) numWrap.setBackground(rounded(TEAL, dp(20), 0));
+            else if (isToday) numWrap.setBackground(rounded(SOFT, dp(20), 0));
             TextView num = tv(String.valueOf(Store.cal(day).get(Calendar.DAY_OF_MONTH)),
                     15, isSelected ? Color.WHITE : isToday ? TEAL_DEEP : INK,
                     isSelected || isToday);
             num.setGravity(Gravity.CENTER);
             num.setPadding(0, 0, 0, 0);
-            FrameLayout.LayoutParams numLp = new FrameLayout.LayoutParams(dp(34), dp(34));
+            FrameLayout.LayoutParams numLp = new FrameLayout.LayoutParams(dp(40), dp(40));
             numLp.gravity = Gravity.CENTER;
             numWrap.addView(num, numLp);
-            LinearLayout.LayoutParams nwLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+            LinearLayout.LayoutParams nwLp = new LinearLayout.LayoutParams(dp(40), dp(40));
             nwLp.setMargins(0, dp(4), 0, 0);
             nwLp.gravity = Gravity.CENTER_HORIZONTAL;
             cell.addView(numWrap, nwLp);
@@ -988,7 +1326,11 @@ public class MainActivity extends Activity {
 
     /** Compact checklist row: circle completes, row opens actions. */
     private View checklistRow(final JSONObject p, long now) {
-        long due = p.optLong("due");
+        return checklistRow(p, now, p.optLong("due"));
+    }
+
+    private View checklistRow(final JSONObject p, long now, long occurrenceDue) {
+        long due = occurrenceDue;
         boolean overdue = due < now;
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1007,14 +1349,22 @@ public class MainActivity extends Activity {
         circle.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Scheduler.completePlan(MainActivity.this, p.optString("id"));
-                toast("已完成，记入统计");
+                toast("已完成，保留在今天安排里");
                 render();
             }
         });
-        row.addView(circle, new LinearLayout.LayoutParams(dp(27), dp(27)));
+        FrameLayout circleHit = new FrameLayout(this);
+        FrameLayout.LayoutParams circleLp = new FrameLayout.LayoutParams(dp(28), dp(28));
+        circleLp.gravity = Gravity.CENTER;
+        circleHit.addView(circle, circleLp);
+        circleHit.setContentDescription("完成 " + p.optString("title"));
+        circleHit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { circle.performClick(); }
+        });
+        row.addView(circleHit, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        texts.setPadding(dp(14), 0, dp(8), 0);
+        texts.setPadding(dp(4), 0, dp(8), 0);
         TextView title = tv(p.optString("title"), 16, INK, true);
         title.setPadding(0, 0, 0, 0);
         title.setMaxLines(1);
@@ -1101,7 +1451,7 @@ public class MainActivity extends Activity {
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { goBackPage(); }
         });
-        head.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        head.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(dp(14), 0, 0, 0);
@@ -2211,19 +2561,62 @@ public class MainActivity extends Activity {
                 }
             };
             clock.post(tick[0]);
+            JSONArray cps = active.optJSONArray("checkpoints");
+            if (cps != null && cps.length() > 0) {
+                LinearLayout cpBox = new LinearLayout(this);
+                cpBox.setOrientation(LinearLayout.VERTICAL);
+                cpBox.setPadding(dp(14), dp(10), dp(14), dp(10));
+                cpBox.setBackground(rounded(SOFT2, dp(16), 0));
+                TextView cpHead = tv("已记 " + cps.length() + " 次", 13, TEAL_DEEP, true);
+                cpHead.setPadding(0, 0, 0, dp(4));
+                cpBox.addView(cpHead);
+                for (int i = 0; i < cps.length(); i++) {
+                    JSONObject cp = cps.optJSONObject(i);
+                    if (cp == null) continue;
+                    TextView line = tv("第 " + (i + 1) + " 次 · "
+                            + new java.text.SimpleDateFormat("HH:mm:ss",
+                                    java.util.Locale.CHINA)
+                                    .format(new java.util.Date(cp.optLong("at")))
+                            + " · 已用 " + fmtDuration(cp.optLong("elapsedSec"))
+                            + " · 本段 " + fmtDuration(cp.optLong("lapSec")),
+                            13, MUTED, false);
+                    line.setPadding(0, dp(2), 0, dp(2));
+                    cpBox.addView(line);
+                }
+                LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                cpLp.setMargins(0, dp(12), 0, 0);
+                cpBox.setLayoutParams(cpLp);
+                card.addView(cpBox);
+            }
             card.addView(btnRow(
+                    pillButton(R.drawable.ic_timer, "记一次", false,
+                            new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    JSONObject r = Store.load(MainActivity.this);
+                                    JSONObject a = Store.activeTimer(r);
+                                    long elapsed = Store.addCheckpoint(a,
+                                            System.currentTimeMillis());
+                                    if (elapsed >= 0) {
+                                        Store.save(MainActivity.this, r);
+                                        toast("已记一次 · 已用 " + fmtDuration(elapsed));
+                                    }
+                                    render();
+                                }
+                            }),
                     pillButton(R.drawable.ic_check, "结束并确认", true,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) {
                                     showTimerConfirm(root);
                                 }
-                            }),
-                    pillButton(R.drawable.ic_close, "放弃计时", false,
-                            new View.OnClickListener() {
-                                @Override public void onClick(View v) {
-                                    discardActiveTimer(root);
-                                }
                             })));
+            card.addView(btnRow(pillButton(R.drawable.ic_close, "取消计时", false,
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            confirmCancelTimer(root);
+                        }
+                    })));
             content.addView(card);
         } else {
             LinearLayout form = formCard();
@@ -2316,7 +2709,12 @@ public class MainActivity extends Activity {
                 Store.timingTotalSeconds(root, startToday, now + 1)), "今日总时长"));
         statsRow.addView(statCard(fmtDurationCn(
                 Store.timingTotalSeconds(root, weekFrom, now + 1)), "本周总时长"));
-        statsRow.addView(statCard(String.valueOf(Store.timings(root).length()), "累计次数"));
+        int doneCount = 0;
+        for (int i = 0; i < Store.timings(root).length(); i++) {
+            JSONObject r0 = Store.timings(root).optJSONObject(i);
+            if (r0 != null && !"cancelled".equals(r0.optString("status"))) doneCount++;
+        }
+        statsRow.addView(statCard(String.valueOf(doneCount), "完成次数"));
         content.addView(statsRow);
 
         Map<String, Integer> byTitle = Store.timingByTitle(root, weekFrom, now + 1);
@@ -2348,17 +2746,41 @@ public class MainActivity extends Activity {
         for (int i = arr.length() - 1; i >= 0; i--) {
             final JSONObject rec = arr.optJSONObject(i);
             if (rec == null) continue;
+            boolean cancelled = "cancelled".equals(rec.optString("status"));
             LinearLayout rowCard = cardLayout();
             TextView t = tv(rec.optString("title") + " · "
-                    + fmtDurationCn(rec.optLong("seconds")), 15.5f, INK, true);
+                    + fmtDurationCn(rec.optLong("seconds"))
+                    + (cancelled ? " · 已取消" : ""),
+                    15.5f, cancelled ? MUTED : INK, true);
             t.setPadding(0, 0, 0, 0);
+            if (cancelled) t.setPaintFlags(t.getPaintFlags()
+                    | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
             rowCard.addView(t);
             TextView s = tv(Store.fmtDateTime(rec.optLong("startedAt")) + " – "
                     + Store.fmtTime(rec.optLong("endedAt"))
-                    + ("countdown".equals(rec.optString("mode")) ? " · 倒计时" : " · 正计时"),
-                    13, MUTED, false);
+                    + ("countdown".equals(rec.optString("mode")) ? " · 倒计时" : " · 正计时")
+                    + (cancelled ? " · 已取消（不计入统计）" : ""),
+                    13, cancelled ? RED : MUTED, false);
             s.setPadding(0, dp(3), 0, 0);
             rowCard.addView(s);
+            JSONArray recCps = rec.optJSONArray("checkpoints");
+            if (recCps != null && recCps.length() > 0) {
+                StringBuilder sb = new StringBuilder("记了 " + recCps.length() + " 次：");
+                for (int k = 0; k < recCps.length(); k++) {
+                    JSONObject cp = recCps.optJSONObject(k);
+                    if (cp == null) continue;
+                    if (k > 0) sb.append("、");
+                    sb.append(new java.text.SimpleDateFormat("HH:mm:ss",
+                                    java.util.Locale.CHINA)
+                            .format(new java.util.Date(cp.optLong("at"))))
+                            .append("（").append(fmtDuration(cp.optLong("elapsedSec")))
+                            .append("）");
+                }
+                TextView cpTv = tv(sb.toString(), 12.5f, FAINT, false);
+                cpTv.setPadding(0, dp(3), 0, 0);
+                cpTv.setLineSpacing(dp(2), 1f);
+                rowCard.addView(cpTv);
+            }
             rowCard.addView(btnRow(
                     pillButton(R.drawable.ic_edit, "改名称", false,
                             new View.OnClickListener() {
@@ -2419,12 +2841,34 @@ public class MainActivity extends Activity {
         try { root.put("activeTimer", new JSONObject()); } catch (Exception ignored) {}
     }
 
-    private void discardActiveTimer(JSONObject root) {
-        clearActiveTimer(root);
-        Store.save(this, root);
-        Scheduler.rescheduleAll(this);
-        toast("已放弃这次计时");
-        render();
+    /** Cancel requires confirmation; the cancelled record is retained. */
+    private void confirmCancelTimer(final JSONObject root) {
+        final JSONObject active = Store.activeTimer(root);
+        if (active == null) return;
+        long elapsed = activeElapsedSec(active, System.currentTimeMillis());
+        showConfirmSheet("取消这次计时？",
+                "「" + active.optString("title") + "」已计 " + fmtDurationCn(elapsed)
+                        + "。取消后记录会保留在历史里并标为已取消，不计入统计。",
+                "确认取消", new Runnable() {
+                    @Override public void run() {
+                        JSONObject r = Store.load(MainActivity.this);
+                        JSONObject a = Store.activeTimer(r);
+                        if (a != null) {
+                            JSONArray arr = r.optJSONArray("timings");
+                            if (arr == null) {
+                                arr = new JSONArray();
+                                try { r.put("timings", arr); } catch (Exception ignored) {}
+                            }
+                            arr.put(Store.timingRecord(a, a.optString("title"),
+                                    System.currentTimeMillis(), "cancelled"));
+                            clearActiveTimer(r);
+                            Store.save(MainActivity.this, r);
+                            Scheduler.rescheduleAll(MainActivity.this);
+                        }
+                        toast("已取消，记录已保留");
+                        render();
+                    }
+                });
     }
 
     private void showTimerConfirm(final JSONObject root) {
@@ -2446,6 +2890,25 @@ public class MainActivity extends Activity {
                 + Store.fmtTime(endedAt) + "）", 14, MUTED, false);
         sub.setPadding(dp(4), 0, dp(4), dp(10));
         sheet.addView(sub);
+        JSONArray cps = active.optJSONArray("checkpoints");
+        if (cps != null && cps.length() > 0) {
+            StringBuilder sb = new StringBuilder("记了 " + cps.length() + " 次：");
+            for (int i = 0; i < cps.length(); i++) {
+                JSONObject cp = cps.optJSONObject(i);
+                if (cp == null) continue;
+                if (i > 0) sb.append("、");
+                sb.append(new java.text.SimpleDateFormat("HH:mm:ss",
+                                java.util.Locale.CHINA)
+                        .format(new java.util.Date(cp.optLong("at"))))
+                        .append("（已用 ").append(fmtDuration(cp.optLong("elapsedSec")))
+                        .append("，本段 ").append(fmtDuration(cp.optLong("lapSec")))
+                        .append("）");
+            }
+            TextView cpTv = tv(sb.toString(), 13, TEAL_DEEP, false);
+            cpTv.setPadding(dp(4), 0, dp(4), dp(10));
+            cpTv.setLineSpacing(dp(3), 1f);
+            sheet.addView(cpTv);
+        }
         final EditText titleIn = textInput("行为名称", active.optString("title"));
         sheet.addView(titleIn);
         sheet.addView(btnRow(
@@ -2455,19 +2918,13 @@ public class MainActivity extends Activity {
                                 String title = titleIn.getText().toString().trim();
                                 if (title.isEmpty()) title = active.optString("title");
                                 try {
-                                    JSONObject rec = new JSONObject();
-                                    rec.put("id", Store.newId());
-                                    rec.put("title", cap(title, 100));
-                                    rec.put("mode", active.optString("mode"));
-                                    rec.put("startedAt", active.optLong("startedAt"));
-                                    rec.put("endedAt", endedAt);
-                                    rec.put("seconds", seconds);
                                     JSONArray a = root.optJSONArray("timings");
                                     if (a == null) {
                                         a = new JSONArray();
                                         root.put("timings", a);
                                     }
-                                    a.put(rec);
+                                    a.put(Store.timingRecord(active, cap(title, 100),
+                                            endedAt, "done"));
                                     Store.rememberTimingTag(root, title);
                                 } catch (Exception ignored) {}
                                 clearActiveTimer(root);
@@ -2478,11 +2935,11 @@ public class MainActivity extends Activity {
                                 render();
                             }
                         }),
-                pillButton(R.drawable.ic_close, "放弃", false,
+                pillButton(R.drawable.ic_close, "取消计时", false,
                         new View.OnClickListener() {
                             @Override public void onClick(View v) {
                                 dialog.dismiss();
-                                discardActiveTimer(root);
+                                confirmCancelTimer(root);
                             }
                         })));
         showSheet(dialog, sheet);
@@ -3599,7 +4056,7 @@ public class MainActivity extends Activity {
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { switchTab(0); }
         });
-        head.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        head.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView title = tv("全部规划", 25, INK, true);
         title.setPadding(dp(14), 0, 0, 0);
         head.addView(title, new LinearLayout.LayoutParams(0,
@@ -4978,6 +5435,52 @@ public class MainActivity extends Activity {
         sub.setPadding(dp(2), 0, 0, dp(6));
         content.addView(sub);
 
+        if (BuildConfig.DEV) {
+            LinearLayout devCard = new LinearLayout(this);
+            devCard.setOrientation(LinearLayout.VERTICAL);
+            devCard.setPadding(dp(18), dp(16), dp(18), dp(16));
+            devCard.setBackground(gradient(TEAL_DEEP, ACCENT_B, dp(24)));
+            devCard.setElevation(dp(6));
+            TextView devTitle = tv("开发者参数中心", 19, Color.WHITE, true);
+            devTitle.setPadding(0, 0, 0, 0);
+            devCard.addView(devTitle);
+            TextView devSub = tv("全部参数可自定义：提醒间隔、番茄、健康目标、字体/动画、按钮文案等，改完即时生效",
+                    13, 0xE6FFFFFF, false);
+            devSub.setPadding(0, dp(4), 0, dp(12));
+            devSub.setLineSpacing(dp(3), 1f);
+            devCard.addView(devSub);
+            LinearLayout devBtns = new LinearLayout(this);
+            devBtns.setOrientation(LinearLayout.HORIZONTAL);
+            TextView b1 = tv("打开参数中心 ›", 14.5f, TEAL_DEEP, true);
+            b1.setGravity(Gravity.CENTER);
+            b1.setPadding(0, dp(11), 0, dp(11));
+            b1.setBackground(ripple(rounded(Color.WHITE, dp(20), 0), accentAlpha(0x22)));
+            feedback(b1);
+            b1.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { switchTab(17); }
+            });
+            devBtns.addView(b1, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            View devGap = new View(this);
+            devBtns.addView(devGap, new LinearLayout.LayoutParams(dp(10), 1));
+            TextView b2 = tv("开发者工具 ›", 14.5f, Color.WHITE, true);
+            b2.setGravity(Gravity.CENTER);
+            b2.setPadding(0, dp(11), 0, dp(11));
+            b2.setBackground(ripple(rounded(0x33FFFFFF, dp(20), 0), 0x33FFFFFF));
+            feedback(b2);
+            b2.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { switchTab(18); }
+            });
+            devBtns.addView(b2, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            devCard.addView(devBtns);
+            LinearLayout.LayoutParams devLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            devLp.setMargins(0, dp(10), 0, dp(4));
+            devCard.setLayoutParams(devLp);
+            content.addView(devCard);
+        }
+
         // ---- 提醒 ----
         content.addView(sectionTitle("提醒"));
         LinearLayout remind = groupCard();
@@ -5188,7 +5691,7 @@ public class MainActivity extends Activity {
         LinearLayout data = groupCard();
         long dataKb = Math.max(1, root.toString().length() / 1024);
         long lastBackup = settings.optLong("lastBackupAt", 0);
-        data.addView(setRowBase(R.drawable.ic_shield, 0xFF1FA97A, "本地数据 · 不联网",
+        data.addView(setRowBase(R.drawable.ic_shield, 0xFF1FA97A, "本地数据",
                 Store.plans(root).length() + " 条规划 · "
                         + Store.history(root).length() + " 条历史 · 约 " + dataKb + " KB"
                         + (lastBackup > 0 ? " · 上次备份 " + Store.fmtDateTime(lastBackup)
@@ -5229,13 +5732,109 @@ public class MainActivity extends Activity {
         dataHint.setLineSpacing(dp(3), 1f);
         content.addView(dataHint);
 
-        if (BuildConfig.DEV) addDevSettings(root, settings);
+
+
+        // ---- 数据同步 (GitHub private repo, off by default) ----
+        content.addView(sectionTitle("数据同步"));
+        final JSONObject syncCfg = Store.loadSyncConfig(this);
+        LinearLayout syncCard = groupCard();
+        syncCard.addView(toggleRow(R.drawable.ic_backup, TEAL, "GitHub 私有仓库同步",
+                "默认关闭。开启后仅连接 api.github.com，把数据同步到你自己的私有仓库 data.json",
+                syncCfg.optBoolean("enabled", false), new ChoiceCallback() {
+                    @Override public void onChoice(int v) {
+                        JSONObject c = Store.loadSyncConfig(MainActivity.this);
+                        try { c.put("enabled", v == 1); } catch (Exception ignored) {}
+                        Store.saveSyncConfig(MainActivity.this, c);
+                        render();
+                    }
+                }));
+        syncCard.addView(rowDivider());
+        syncCard.addView(valueRow(R.drawable.ic_edit, 0xFF1D6FD1, "GitHub 用户名",
+                syncCfg.optString("username", "").isEmpty() ? "未填写"
+                        : syncCfg.optString("username"),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        showSyncFieldSheet("GitHub 用户名", "username",
+                                syncCfg.optString("username", ""), false,
+                                "如 Jinxin-heart");
+                    }
+                }));
+        syncCard.addView(rowDivider());
+        syncCard.addView(valueRow(R.drawable.ic_list, 0xFF7C4DBE, "私有仓库名",
+                syncCfg.optString("repo", "qingyou-data"),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        showSyncFieldSheet("私有仓库名", "repo",
+                                syncCfg.optString("repo", "qingyou-data"), false,
+                                "先在 GitHub 建一个私有仓库，如 qingyou-data");
+                    }
+                }));
+        syncCard.addView(rowDivider());
+        syncCard.addView(valueRow(R.drawable.ic_calendar, 0xFF12A594, "分支",
+                syncCfg.optString("branch", "main"),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        showSyncFieldSheet("分支", "branch",
+                                syncCfg.optString("branch", "main"), false, "一般是 main");
+                    }
+                }));
+        syncCard.addView(rowDivider());
+        syncCard.addView(valueRow(R.drawable.ic_shield, 0xFFD97A16, "Personal Access Token",
+                syncCfg.optString("token", "").isEmpty() ? "未填写"
+                        : "•••••••• 已保存（不进备份）",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        showSyncFieldSheet("Personal Access Token", "token", "", true,
+                                "只存手机私有存储，不进备份导出、不打日志。建议用 fine-grained token，仅授权该私有仓库 Contents 读写");
+                    }
+                }));
+        syncCard.addView(rowDivider());
+        syncCard.addView(toggleRow(R.drawable.ic_clock, 0xFF1D6FD1, "打开 App 自动拉取",
+                "启动时检查远程，有新数据就拉下来",
+                syncCfg.optBoolean("autoPull", true), new ChoiceCallback() {
+                    @Override public void onChoice(int v) {
+                        JSONObject c = Store.loadSyncConfig(MainActivity.this);
+                        try { c.put("autoPull", v == 1); } catch (Exception ignored) {}
+                        Store.saveSyncConfig(MainActivity.this, c);
+                        render();
+                    }
+                }));
+        syncCard.addView(rowDivider());
+        syncCard.addView(toggleRow(R.drawable.ic_backup, 0xFF12A594, "数据变更后自动推送",
+                "改完数据几秒后自动同步到仓库",
+                syncCfg.optBoolean("autoPush", true), new ChoiceCallback() {
+                    @Override public void onChoice(int v) {
+                        JSONObject c = Store.loadSyncConfig(MainActivity.this);
+                        try { c.put("autoPush", v == 1); } catch (Exception ignored) {}
+                        Store.saveSyncConfig(MainActivity.this, c);
+                        render();
+                    }
+                }));
+        syncCard.addView(rowDivider());
+        syncCard.addView(valueRow(R.drawable.ic_backup, TEAL,
+                syncing ? "同步中…" : "立即同步",
+                GitHubSync.isConfigured(syncCfg) ? "手动同步一次" : "先填用户名、仓库和 Token 并开启",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { syncNow(true); }
+                }));
+        content.addView(syncCard);
+        long lastSync = syncCfg.optLong("lastSyncAt", 0);
+        String syncStatus = syncCfg.optString("status", "");
+        TextView syncInfo = tv((lastSync > 0
+                        ? "上次同步：" + Store.fmtDateTime(lastSync) : "还没同步过")
+                + (syncStatus.isEmpty() ? "" : "\n" + syncStatus)
+                + "\n网络权限仅用于此同步（api.github.com）；关闭同步后 App 不联网。"
+                + "两边都改过时会保留远程副本为冲突文件并让你选择，不会静默覆盖。",
+                12.5f, MUTED, false);
+        syncInfo.setPadding(dp(6), dp(8), dp(6), 0);
+        syncInfo.setLineSpacing(dp(3), 1f);
+        content.addView(syncInfo);
 
         // ---- 关于 ----
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
-        about.addView(valueRow(R.drawable.ic_leaf, TEAL, BuildConfig.DEV ? "青悠记·开发" : "青悠记",
-                "版本 2.1" + (BuildConfig.DEV ? " · 开发者版" : ""), null));
+        about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
+                "版本 2.2" + (BuildConfig.DEV ? " · 开发者版" : ""), null));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_info, 0xFF6E8380, "使用说明",
                 "", new View.OnClickListener() {
@@ -5243,20 +5842,272 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v2.1", new View.OnClickListener() {
+                "v2.2", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_shield, 0xFF1FA97A, "隐私",
-                "本地存储 · 无网络权限", null));
+                "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv((BuildConfig.DEV ? "青悠记·开发" : "青悠记") + " v2.1 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v2.2 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, 0);
         content.addView(version);
     }
 
+
+
+    // ---------- GitHub private-repo sync (off by default) ----------
+    private void showSyncFieldSheet(final String title, final String key,
+                                    String current, final boolean secret,
+                                    String hint) {
+        final Dialog dialog = bottomSheet();
+        LinearLayout sheet = sheetLayout(dialog);
+        sheet.addView(sheetTitle(title));
+        TextView sub = tv(hint, 13, MUTED, false);
+        sub.setPadding(dp(4), 0, dp(4), dp(10));
+        sub.setLineSpacing(dp(3), 1f);
+        sheet.addView(sub);
+        final EditText input = modernInput(secret ? "粘贴 Token" : title, current, 16, false);
+        input.setSingleLine(true);
+        if (secret) {
+            input.setInputType(InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        }
+        input.setBackground(rounded(SOFT2, dp(16), 0));
+        input.setPadding(dp(16), dp(13), dp(16), dp(13));
+        sheet.addView(input);
+        sheet.addView(btnRow(
+                pillButton(0, "取消", false, new View.OnClickListener() {
+                    @Override public void onClick(View v) { dialog.dismiss(); }
+                }),
+                pillButton(R.drawable.ic_check, "保存", true, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        String value = input.getText().toString().trim();
+                        if (("username".equals(key) || "repo".equals(key))
+                                && !value.isEmpty() && !GitHubSync.validName(value)) {
+                            toast("只能包含字母、数字、点、横线、下划线");
+                            return;
+                        }
+                        JSONObject c = Store.loadSyncConfig(MainActivity.this);
+                        try {
+                            if (secret && value.isEmpty()) {
+                                // keep existing token when left blank
+                            } else {
+                                c.put(key, value);
+                            }
+                            // changing target invalidates sync base
+                            if ("username".equals(key) || "repo".equals(key)
+                                    || "branch".equals(key)) {
+                                c.remove("baseLocalHash");
+                                c.remove("baseRemoteHash");
+                                c.remove("remoteSha");
+                            }
+                        } catch (Exception ignored) {}
+                        Store.saveSyncConfig(MainActivity.this, c);
+                        dialog.dismiss();
+                        toast(title + "已保存");
+                        render();
+                    }
+                })));
+        showSheet(dialog, sheet);
+    }
+
+    private void setSyncStatus(String status, boolean success) {
+        JSONObject c = Store.loadSyncConfig(this);
+        try {
+            c.put("status", status);
+            if (success) c.put("lastSyncAt", System.currentTimeMillis());
+        } catch (Exception ignored) {}
+        Store.saveSyncConfig(this, c);
+    }
+
+    /** Manual or automatic sync. Conflict => keep remote copy as a
+     *  conflict file in the repo and ask the user; never silent overwrite. */
+    private void syncNow(final boolean manual) {
+        if (syncing) {
+            if (manual) toast("正在同步中…");
+            return;
+        }
+        final JSONObject cfg = Store.loadSyncConfig(this);
+        if (!GitHubSync.isConfigured(cfg)) {
+            if (manual) toast("先开启同步并填好用户名、私有仓库和 Token");
+            return;
+        }
+        syncing = true;
+        if (manual) toast("同步中…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String result;
+                boolean ok = false;
+                String conflictRemote = null;
+                String conflictSha = null;
+                try {
+                    JSONObject local = Store.load(MainActivity.this);
+                    String localHash = Store.dataHash(local);
+                    GitHubSync.Remote remote = GitHubSync.fetch(cfg);
+                    String remoteHash = "";
+                    JSONObject remoteParsed = null;
+                    if (remote.exists) {
+                        remoteParsed = new JSONObject(remote.content);
+                        remoteHash = Store.dataHash(remoteParsed);
+                    }
+                    int decision = Store.decideSync(localHash, remoteHash,
+                            cfg.optString("baseLocalHash", ""),
+                            cfg.optString("baseRemoteHash", ""),
+                            remote.exists, Store.isDataEmpty(local));
+                    if (decision == Store.SYNC_UP_TO_DATE) {
+                        saveSyncBase(localHash, remoteHash, remote.sha);
+                        result = "已是最新，无需同步";
+                        ok = true;
+                    } else if (decision == Store.SYNC_UPLOAD) {
+                        JSONObject copy = new JSONObject(local.toString());
+                        copy.remove("reminderQueue");
+                        String sha = GitHubSync.put(cfg, GitHubSync.DATA_PATH,
+                                copy.toString(2), remote.exists ? remote.sha : "",
+                                "qingyouji sync " + Store.fmtDateTime(
+                                        System.currentTimeMillis()));
+                        saveSyncBase(localHash, localHash, sha);
+                        result = "已推送到 GitHub 私有仓库";
+                        ok = true;
+                    } else if (decision == Store.SYNC_DOWNLOAD) {
+                        final JSONObject clean = sanitizeBackup(remoteParsed);
+                        Store.save(MainActivity.this, clean);
+                        saveSyncBase(Store.dataHash(clean), remoteHash, remote.sha);
+                        result = "已从 GitHub 拉取最新数据";
+                        ok = true;
+                        mainHandler.post(new Runnable() {
+                            @Override public void run() {
+                                Scheduler.rescheduleAll(MainActivity.this);
+                                render();
+                            }
+                        });
+                    } else {
+                        // conflict: preserve remote copy, ask user
+                        String stamp = new java.text.SimpleDateFormat(
+                                "yyyyMMdd-HHmmss", java.util.Locale.CHINA)
+                                .format(new java.util.Date());
+                        GitHubSync.put(cfg, "data-conflict-" + stamp + ".json",
+                                remote.content, "",
+                                "qingyouji conflict copy " + stamp);
+                        conflictRemote = remote.content;
+                        conflictSha = remote.sha;
+                        result = "本地和远程都改过：远程副本已保存为冲突文件 "
+                                + "data-conflict-" + stamp + ".json，请选择保留哪边";
+                    }
+                } catch (Exception e) {
+                    result = "同步失败：" + (e.getMessage() == null
+                            ? "网络异常" : e.getMessage());
+                }
+                final String finalResult = result;
+                final boolean finalOk = ok;
+                final String fConflictRemote = conflictRemote;
+                final String fConflictSha = conflictSha;
+                mainHandler.post(new Runnable() {
+                    @Override public void run() {
+                        syncing = false;
+                        setSyncStatus(finalResult, finalOk);
+                        if (manual || fConflictRemote != null) toast(finalResult);
+                        if (fConflictRemote != null) {
+                            showSyncConflictSheet(fConflictRemote, fConflictSha);
+                        }
+                        render();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void saveSyncBase(String baseLocal, String baseRemote, String sha) {
+        JSONObject c = Store.loadSyncConfig(this);
+        try {
+            c.put("baseLocalHash", baseLocal);
+            c.put("baseRemoteHash", baseRemote);
+            if (sha != null && !sha.isEmpty()) c.put("remoteSha", sha);
+        } catch (Exception ignored) {}
+        Store.saveSyncConfig(this, c);
+    }
+
+    private void showSyncConflictSheet(final String remoteContent,
+                                       final String remoteSha) {
+        final Dialog dialog = bottomSheet();
+        LinearLayout sheet = sheetLayout(dialog);
+        sheet.addView(sheetTitle("同步冲突：保留哪边？"));
+        TextView sub = tv("本地和 GitHub 远程都改过。远程副本已另存为冲突文件，"
+                + "选哪边都不会丢另一边的数据。", 14, MUTED, false);
+        sub.setPadding(dp(4), 0, dp(4), dp(14));
+        sub.setLineSpacing(dp(3), 1f);
+        sheet.addView(sub);
+        sheet.addView(btnRow(
+                pillButton(0, "用远程覆盖本地", false, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        dialog.dismiss();
+                        try {
+                            JSONObject parsed = new JSONObject(remoteContent);
+                            JSONObject clean = sanitizeBackup(parsed);
+                            Store.save(MainActivity.this, clean);
+                            saveSyncBase(Store.dataHash(clean),
+                                    Store.dataHash(parsed), remoteSha);
+                            setSyncStatus("冲突已处理：使用远程数据", true);
+                            Scheduler.rescheduleAll(MainActivity.this);
+                            toast("已使用远程数据");
+                        } catch (Exception e) {
+                            toast("远程数据解析失败：" + e.getMessage());
+                        }
+                        render();
+                    }
+                }),
+                pillButton(0, "用本地覆盖远程", true, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        dialog.dismiss();
+                        forceUpload(remoteSha);
+                    }
+                })));
+        sheet.addView(btnRow(pillButton(0, "稍后再说", false,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { dialog.dismiss(); }
+                })));
+        showSheet(dialog, sheet);
+    }
+
+    private void forceUpload(final String remoteSha) {
+        if (syncing) return;
+        final JSONObject cfg = Store.loadSyncConfig(this);
+        if (!GitHubSync.isConfigured(cfg)) return;
+        syncing = true;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String result;
+                boolean ok = false;
+                try {
+                    JSONObject local = Store.load(MainActivity.this);
+                    String localHash = Store.dataHash(local);
+                    JSONObject copy = new JSONObject(local.toString());
+                    copy.remove("reminderQueue");
+                    String sha = GitHubSync.put(cfg, GitHubSync.DATA_PATH,
+                            copy.toString(2), remoteSha,
+                            "qingyouji sync (keep local) " + Store.fmtDateTime(
+                                    System.currentTimeMillis()));
+                    saveSyncBase(localHash, localHash, sha);
+                    result = "冲突已处理：本地数据已推送，远程副本在冲突文件里";
+                    ok = true;
+                } catch (Exception e) {
+                    result = "推送失败：" + e.getMessage();
+                }
+                final String fr = result;
+                final boolean fok = ok;
+                mainHandler.post(new Runnable() {
+                    @Override public void run() {
+                        syncing = false;
+                        setSyncStatus(fr, fok);
+                        toast(fr);
+                        render();
+                    }
+                });
+            }
+        }).start();
+    }
 
     // ---------- developer flavor: parameter center ----------
     private void showConfirmSheet(String title, String sub, String action,
@@ -5283,7 +6134,9 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
-    private void addDevSettings(final JSONObject root, final JSONObject settings) {
+    private void renderDevParams(final JSONObject root) {
+        final JSONObject settings = Store.settings(root);
+        subPageHead("开发者参数中心", "全部参数可自定义，改完即时生效，可恢复默认");
         content.addView(sectionTitle("参数中心 · 提醒"));
         LinearLayout g1 = groupCard();
         g1.addView(paramRow(settings, "默认晚点提醒间隔", "snoozeMinutes", 30, 1, 240, 5, "分钟", 1));
@@ -5348,6 +6201,11 @@ public class MainActivity extends Activity {
         g6.addView(labelRow(settings, "跳过按钮文案", "labelSkip", "今天跳过"));
         content.addView(g6);
 
+    }
+
+    private void renderDevTools(final JSONObject root) {
+        final JSONObject settings = Store.settings(root);
+        subPageHead("开发者工具", "数据查看、原始 JSON、重置模块、测试提醒");
         content.addView(sectionTitle("开发者选项"));
         LinearLayout g7 = groupCard();
         long kb = Math.max(1, root.toString().length() / 1024);
@@ -5887,7 +6745,8 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
-                {"v2.1", "提醒按钮改名：现在去做 / 晚点提醒我 / 今天跳过，状态统一为已完成/已跳过/待处理；修复新建规划保存后立即在今日安排显示，周日期条原地切换那一天的安排（不跳日历）；新增开发者版（青悠记·开发，可与普通版共存）：设置参数中心开放全部可调值（晚点/提前间隔、番茄、健康目标、字体/动画、热力图周数等）与按钮文案自定义、数据占用/重置模块等开发者选项。普通版设置保持简洁、参数用默认值。"},
+                {"v2.2", "今日安排完成/跳过保留显示（打勾灰显）；修复新建仅一次规划不显示；行为计时加「记一次」打点，取消需确认且记录保留；开发者版应用名统一为青悠记，设置顶部参数中心/开发者工具入口卡；英雄卡美工重做；前台提醒改顶部可关闭横幅，多个提醒排队逐条处理；新增 GitHub 私有仓库同步（默认关闭，Token 不进备份，冲突保留副本让你选）。"},
+                {"v2.1", "提醒按钮改名：现在去做 / 晚点提醒我 / 今天跳过，状态统一为已完成/已跳过/待处理；修复新建规划保存后立即在今日安排显示，周日期条原地切换那一天的安排（不跳日历）；新增开发者版（与普通版同名青悠记、包名不同可共存）：设置参数中心开放全部可调值（晚点/提前间隔、番茄、健康目标、字体/动画、热力图周数等）与按钮文案自定义、数据占用/重置模块等开发者选项。普通版设置保持简洁、参数用默认值。"},
                 {"v2.0", "参考多款个人工作台/Life OS 工具新增六个独立模块（侧边栏进入）：习惯打卡（连续天数+12周热力图）、番茄专注（专注/休息自动轮换，记入行为统计）、记账（分类/月预算/收支汇总）、倒数日（可置顶到今日）、快速记录（想法暂存转规划）、周复盘（本周洞察汇总）。灵感来源：karim-coder/life-os、lifeos-app/lifeos、NeumanOS、SELF_OS、CountdownTodo、TodoFlow 等开源项目（仅借鉴功能思路，未使用其代码）。"},
                 {"v1.9", "导航重做：左上角菜单按钮（或左边缘右滑）打开侧边栏，规划/记录/工具分组，每个功能独立入口；底部回到今日/日历/新建/短时/设置，不再把功能堆在一个模块里。"},
                 {"v1.8", "底部「短时」换成「工作台」：行为计时、健康、健身、学习、复盘、短时提醒集中在一个入口页，再也不用找。"},
@@ -5918,7 +6777,10 @@ public class MainActivity extends Activity {
         String[] lines = {
                 "点底部中间的 ＋ 新建规划，默认是当前时间 5 分钟后；重复可直接选每天、每 2–5 天、每周、每月，或点「自定义」设任意天数。",
                 "日期和时间都是滑动选择：日期可快速跳到任意年月（2000–2100），时间上下滑动滚轮即可。",
-                "今日页先展示今天的待办，不足 5 条会用明天之后的安排补齐；今天超过 5 条则全部展示。",
+                "今日页先展示今天的待办，不足 5 条会用明天之后的安排补齐；今天超过 5 条则全部展示。完成/跳过的会保留在当天清单里，点它可以改状态。",
+                "App 在前台时提醒是顶部横幅，点 ✕ 关闭后 5 分钟再提醒；几个提醒撞在一起会排队，一个个处理。",
+                "行为计时可以中途「记一次」打点；取消计时要确认，记录会保留并标已取消。",
+                "设置「数据同步」可开启 GitHub 私有仓库同步（默认关）：填用户名、仓库、Token 后手动或自动同步，冲突时保留副本让你选。",
                 "到点弹窗并震动，需要你手动选「现在去做 / 晚点提醒我 / 今天跳过」；之后补做了也能回 App 改状态，统计会同步。",
                 "日历页左右滑动切换月份，点年月快速跳转到任意年份月份。",
                 "点左上角菜单按钮（或从屏幕左边缘右滑）打开侧边栏：今日规划、日历统计、全部规划、行为计时、健康、健身、学习、每日复盘、短时提醒、设置都在里面。",
@@ -6072,6 +6934,7 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_EXPORT) {
             try {
                 JSONObject root = Store.load(this);
+                root.remove("reminderQueue"); // local-only; sync token lives in a separate private file and is never exported
                 OutputStream out = getContentResolver().openOutputStream(uri);
                 if (out == null) throw new Exception("no stream");
                 out.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
@@ -6359,6 +7222,9 @@ public class MainActivity extends Activity {
                         in.optLong("endedAt")));
                 out.put("seconds", Math.max(0, Math.min(7L * 24 * 3600,
                         in.optLong("seconds"))));
+                out.put("status", "cancelled".equals(in.optString("status"))
+                        ? "cancelled" : "done");
+                out.put("checkpoints", sanitizeCheckpoints(in.optJSONArray("checkpoints")));
                 timingsOut.put(out);
             }
         }
@@ -6371,6 +7237,8 @@ public class MainActivity extends Activity {
             activeOut.put("title", cap(activeIn.optString("title", "专注"), 100));
             activeOut.put("startedAt", activeIn.optLong("startedAt"));
             activeOut.put("endsAt", Math.max(0, activeIn.optLong("endsAt")));
+            activeOut.put("checkpoints",
+                    sanitizeCheckpoints(activeIn.optJSONArray("checkpoints")));
         }
         root.put("activeTimer", activeOut);
 
@@ -6530,6 +7398,23 @@ public class MainActivity extends Activity {
         }
         root.put("settings", settingsOut);
         return root;
+    }
+
+    private JSONArray sanitizeCheckpoints(JSONArray in) throws Exception {
+        JSONArray out = new JSONArray();
+        if (in == null) return out;
+        for (int i = 0; i < in.length() && i < 1000; i++) {
+            JSONObject cpIn = in.optJSONObject(i);
+            if (cpIn == null || cpIn.optLong("at") <= 0) continue;
+            JSONObject cp = new JSONObject();
+            cp.put("at", cpIn.optLong("at"));
+            cp.put("elapsedSec", Math.max(0, Math.min(7L * 24 * 3600,
+                    cpIn.optLong("elapsedSec"))));
+            cp.put("lapSec", Math.max(0, Math.min(7L * 24 * 3600,
+                    cpIn.optLong("lapSec"))));
+            out.put(cp);
+        }
+        return out;
     }
 
     private String cap(String value, int max) {
@@ -6708,7 +7593,7 @@ public class MainActivity extends Activity {
         close.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); }
         });
-        header.addView(close, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        header.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView headerTitle = tv(isNew ? "新建规划" : "编辑规划", 21, INK, true);
         headerTitle.setPadding(dp(14), 0, 0, 0);
         header.addView(headerTitle);
@@ -7221,7 +8106,13 @@ public class MainActivity extends Activity {
                     long dueDay = Store.startOfDay(plan.optLong("due"));
                     schedDay = dueDay == Store.startOfDay(System.currentTimeMillis())
                             ? 0 : dueDay;
-                    switchTab(0);
+                    // Force re-render even when already on the today tab:
+                    // switchTab(0) early-returns there, which left the new
+                    // plan invisible in 今天安排 until leaving the page.
+                    if (currentTab != 0) previousTab = currentTab;
+                    currentTab = 0;
+                    render();
+                    if (pageScroll != null) pageScroll.smoothScrollTo(0, 0);
                 } else {
                     render();
                 }
@@ -8714,10 +9605,21 @@ public class MainActivity extends Activity {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    /** Type scale (4 tiers): Display 28 / Title 20 / Body 16 / Caption 13.
+     *  Requests snap to the nearest tier so pages never drift into
+     *  near-duplicate sizes. The timer clock (>=40) is the one exception. */
+    private float typeTier(float sizeSp) {
+        if (sizeSp >= 40) return sizeSp;
+        if (sizeSp >= 24) return 28f;
+        if (sizeSp >= 18) return 20f;
+        if (sizeSp >= 14.5f) return 16f;
+        return 13f;
+    }
+
     private TextView tv(String text, float sizeSp, int color, boolean bold) {
         TextView t = new TextView(this);
         t.setText(text);
-        t.setTextSize(sizeSp * fontScalePct / 100f);
+        t.setTextSize(typeTier(sizeSp) * fontScalePct / 100f);
         t.setTextColor(color);
         t.setTypeface(bold ? Typeface.create("sans-serif-medium", Typeface.BOLD)
                 : Typeface.DEFAULT);
@@ -8761,7 +9663,7 @@ public class MainActivity extends Activity {
 
     private TextView sectionTitle(String text) {
         TextView t = tv(text, 17.5f, INK, true);
-        t.setPadding(dp(2), dp(22), 0, dp(12));
+        t.setPadding(dp(2), dp(24), 0, dp(12));
         return t;
     }
 
@@ -8775,7 +9677,7 @@ public class MainActivity extends Activity {
     private LinearLayout cardLayout() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(18), dp(17), dp(18), dp(17));
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
         card.setBackground(rounded(CARD, dp(24), 0));
         card.setElevation(dp(2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -8845,7 +9747,7 @@ public class MainActivity extends Activity {
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         t.setGravity(Gravity.CENTER);
         btn.addView(t);
-        btn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1f));
+        btn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(48), 1f));
         feedback(btn);
         btn.setOnClickListener(listener);
         return btn;

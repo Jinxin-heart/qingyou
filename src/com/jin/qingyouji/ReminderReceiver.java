@@ -15,6 +15,13 @@ public class ReminderReceiver extends BroadcastReceiver {
         String kind = intent.getStringExtra(Scheduler.EXTRA_KIND);
         if (type == null || id == null) return;
 
+        if (Scheduler.ACTION_COMPLETE.equals(action)
+                || Scheduler.ACTION_SNOOZE.equals(action)
+                || Scheduler.ACTION_SKIP.equals(action)) {
+            JSONObject qRoot = Store.load(ctx);
+            Store.removeQueuedReminder(qRoot, type, id);
+            Store.save(ctx, qRoot);
+        }
         if (Scheduler.ACTION_COMPLETE.equals(action)) {
             if ("test".equals(type)) Scheduler.cancelTest(ctx);
             else if ("timer".equals(type)) Scheduler.completeTimer(ctx, id);
@@ -73,11 +80,22 @@ public class ReminderReceiver extends BroadcastReceiver {
         Scheduler.showNotification(ctx, type, id, kind, title, body);
 
         if (!"advance".equals(kind) && Store.popupOn(Store.settings(ctx))) {
-            // Try to show the popup directly; if background-start is blocked,
-            // the full-screen-intent notification above is the fallback.
-            try {
-                ctx.startActivity(Scheduler.popupIntent(ctx, type, id, kind));
-            } catch (Exception ignored) {
+            // Queue it: reminders that fire close together are handled one
+            // by one, so the second never expires while the first is open.
+            JSONObject qRoot = Store.load(ctx);
+            Store.enqueueReminder(qRoot, type, id, kind, title, body,
+                    System.currentTimeMillis());
+            Store.save(ctx, qRoot);
+            if (MainActivity.deliverReminderInApp()) {
+                // App in foreground: dismissible in-app banner, no takeover.
+            } else if (PopupActivity.refreshQueueBadge()) {
+                // Popup already open for an earlier reminder; it will show
+                // this one next after the current is handled.
+            } else {
+                try {
+                    ctx.startActivity(Scheduler.popupIntent(ctx, type, id, kind));
+                } catch (Exception ignored) {
+                }
             }
         }
         WidgetProvider.updateAll(ctx);

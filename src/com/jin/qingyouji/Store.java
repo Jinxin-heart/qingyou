@@ -17,15 +17,19 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.security.MessageDigest;
+import java.util.Iterator;
 
 /**
  * Local JSON storage: plans + history + short timers, all in app-private storage.
- * No account, no network.
+ * Optional GitHub private-repo sync (off by default) lives in GitHubSync;
+ * its token is kept in a separate private file, never in this data file.
  */
 public final class Store {
     private Store() {}
@@ -82,6 +86,7 @@ public final class Store {
             if (!root.has("notes")) root.put("notes", new JSONArray());
             if (!root.has("activePomodoro") || !(root.opt("activePomodoro") instanceof JSONObject)) root.put("activePomodoro", new JSONObject());
             if (!root.has("activeTimer") || !(root.opt("activeTimer") instanceof JSONObject)) root.put("activeTimer", new JSONObject());
+            if (!root.has("reminderQueue") || !(root.opt("reminderQueue") instanceof JSONArray)) root.put("reminderQueue", new JSONArray());
             if (!root.has("version")) root.put("version", 1);
             if (!root.has("settings") || !(root.opt("settings") instanceof JSONObject)) {
                 root.put("settings", new JSONObject());
@@ -228,16 +233,200 @@ public final class Store {
         }
     }
 
-    /** Pending (not skipped) plans due on the given day, time-ordered. */
+    /** Pending (not skipped) plans with an occurrence on the given day
+     *  (all repeat types projected), time-ordered by occurrence. */
     public static List<JSONObject> plansOnDay(JSONObject root, long dayStart) {
         List<JSONObject> out = new ArrayList<>();
         long dayEnd = dayStart + 24L * 3600 * 1000;
         for (JSONObject plan : sortedPlans(root)) {
             if (isSkippedState(plan)) continue;
-            long due = plan.optLong("due");
-            if (due >= dayStart && due < dayEnd) out.add(plan);
+            if (!occurrencesIn(plan, dayStart, dayEnd).isEmpty()) out.add(plan);
         }
         return out;
+    }
+
+    /**
+     * Unified schedule entries for one day: pending occurrences (every repeat
+     * type, incl. one-time) merged with done/skipped history for that day, so
+     * completed items stay visible in the day list. Entry fields: status
+     * (pending/done/skipped), due, title, category, repeat, planId, historyId,
+     * plus in-memory "plan"/"history" references for UI actions.
+     */
+    public static List<JSONObject> scheduleEntriesOnDay(JSONObject root, long dayStart) {
+        long dayEnd = dayStart + 24L * 3600 * 1000;
+        List<JSONObject> out = new ArrayList<>();
+        java.util.Set<String> historyKeys = new HashSet<>();
+        JSONArray hist = history(root);
+        for (int i = 0; i < hist.length(); i++) {
+            JSONObject h = hist.optJSONObject(i);
+            if (h == null || !"plan".equals(historyKind(h))) continue;
+            long due = h.optLong("due");
+            long doneAt = h.optLong("completedAt");
+            boolean dueThatDay = due >= dayStart && due < dayEnd;
+            boolean doneThatDay = doneAt >= dayStart && doneAt < dayEnd;
+            if (!dueThatDay && !doneThatDay) continue;
+            historyKeys.add(h.optString("planId") + "|" + due);
+            try {
+                JSONObject e = new JSONObject();
+                e.put("status", historyStatus(h));
+                e.put("due", due);
+                e.put("title", h.optString("title"));
+                e.put("category", h.optString("category", "其他"));
+                JSONObject snap = h.optJSONObject("snapshot");
+                e.put("repeat", snap == null ? R_ONCE : snap.optString("repeat", R_ONCE));
+                e.put("planId", h.optString("planId"));
+                e.put("historyId", h.optString("id"));
+                e.put("completedAt", doneAt);
+                e.put("history", h);
+                out.add(e);
+            } catch (JSONException ignored) {}
+        }
+        for (JSONObject plan : sortedPlans(root)) {
+            if (isSkippedState(plan)) continue;
+            for (long occ : occurrencesIn(plan, dayStart, dayEnd)) {
+                if (historyKeys.contains(plan.optString("id") + "|" + occ)) continue;
+                try {
+                    JSONObject e = new JSONObject();
+                    e.put("status", ST_PENDING);
+                    e.put("due", occ);
+                    e.put("title", plan.optString("title"));
+                    e.put("category", plan.optString("category", "其他"));
+                    e.put("repeat", plan.optString("repeat", R_ONCE));
+                    e.put("planId", plan.optString("id"));
+                    e.put("plan", plan);
+                    out.add(e);
+                } catch (JSONException ignored) {}
+            }
+        }
+        sortEntries(out);
+        return out;
+    }
+
+    private static void sortEntries(List<JSONObject> list) {
+        Collections.sort(list, new Comparator<JSONObject>() {
+            @Override public int compare(JSONObject x, JSONObject y) {
+                long dx = x.optLong("due"), dy = y.optLong("due");
+                if (dx != dy) return dx < dy ? -1 : 1;
+                boolean xp = ST_PENDING.equals(x.optString("status"));
+                boolean yp = ST_PENDING.equals(y.optString("status"));
+                if (xp != yp) return xp ? -1 : 1;
+                return x.optString("title").compareTo(y.optString("title"));
+            }
+        });
+    }
+
+    /**
+     * Today schedule: overdue pending first, then today's entries (pending +
+     * done + skipped, completed stay visible), filled up to focusCount with
+     * upcoming pending occurrences. A one-time plan created for today always
+     * appears here.
+     */
+    public static List<JSONObject> todayScheduleEntries(JSONObject root, long now,
+                                                         int focusCount) {
+        long startToday = startOfDay(now);
+        List<JSONObject> out = new ArrayList<>();
+        for (JSONObject plan : sortedPlans(root)) {
+            if (isSkippedState(plan)) continue;
+            long due = plan.optLong("due");
+            if (due < startToday) {
+                try {
+                    JSONObject e = new JSONObject();
+                    e.put("status", ST_PENDING);
+                    e.put("due", due);
+                    e.put("title", plan.optString("title"));
+                    e.put("category", plan.optString("category", "其他"));
+                    e.put("repeat", plan.optString("repeat", R_ONCE));
+                    e.put("planId", plan.optString("id"));
+                    e.put("plan", plan);
+                    e.put("overdue", true);
+                    out.add(e);
+                } catch (JSONException ignored) {}
+            }
+        }
+        sortEntries(out);
+        out.addAll(scheduleEntriesOnDay(root, startToday));
+        if (out.size() < focusCount) {
+            long endToday = startToday + 24L * 3600 * 1000;
+            List<JSONObject> upcoming = new ArrayList<>();
+            for (JSONObject plan : sortedPlans(root)) {
+                if (isSkippedState(plan)) continue;
+                long due = plan.optLong("due");
+                if (due < endToday) continue;
+                try {
+                    JSONObject e = new JSONObject();
+                    e.put("status", ST_PENDING);
+                    e.put("due", due);
+                    e.put("title", plan.optString("title"));
+                    e.put("category", plan.optString("category", "其他"));
+                    e.put("repeat", plan.optString("repeat", R_ONCE));
+                    e.put("planId", plan.optString("id"));
+                    e.put("plan", plan);
+                    e.put("upcoming", true);
+                    upcoming.add(e);
+                } catch (JSONException ignored) {}
+            }
+            sortEntries(upcoming);
+            for (JSONObject e : upcoming) {
+                if (out.size() >= focusCount) break;
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
+    // ---------- reminder queue (v2.2): close-together reminders queue up ----------
+    public static JSONArray reminderQueue(JSONObject root) {
+        JSONArray a = root.optJSONArray("reminderQueue");
+        if (a == null) {
+            a = new JSONArray();
+            try { root.put("reminderQueue", a); } catch (JSONException ignored) {}
+        }
+        return a;
+    }
+
+    /** Enqueue a fired reminder (deduped by type+id). Returns queue size. */
+    public static int enqueueReminder(JSONObject root, String type, String id,
+                                      String kind, String title, String body, long at) {
+        JSONArray q = reminderQueue(root);
+        for (int i = 0; i < q.length(); i++) {
+            JSONObject e = q.optJSONObject(i);
+            if (e != null && type.equals(e.optString("type"))
+                    && id.equals(e.optString("id"))) return q.length();
+        }
+        try {
+            JSONObject e = new JSONObject();
+            e.put("type", type);
+            e.put("id", id);
+            e.put("kind", kind);
+            e.put("title", title);
+            e.put("body", body);
+            e.put("queuedAt", at);
+            q.put(e);
+        } catch (JSONException ignored) {}
+        return q.length();
+    }
+
+    public static JSONObject peekReminder(JSONObject root) {
+        JSONArray q = reminderQueue(root);
+        return q.length() == 0 ? null : q.optJSONObject(0);
+    }
+
+    /** Remove and return the head of the queue (null when empty). */
+    public static JSONObject dequeueReminder(JSONObject root) {
+        JSONArray q = reminderQueue(root);
+        if (q.length() == 0) return null;
+        JSONObject head = q.optJSONObject(0);
+        q.remove(0);
+        return head;
+    }
+
+    public static void removeQueuedReminder(JSONObject root, String type, String id) {
+        JSONArray q = reminderQueue(root);
+        for (int i = q.length() - 1; i >= 0; i--) {
+            JSONObject e = q.optJSONObject(i);
+            if (e != null && type.equals(e.optString("type"))
+                    && id.equals(e.optString("id"))) q.remove(i);
+        }
     }
 
     /**
@@ -646,7 +835,8 @@ public final class Store {
         JSONArray a = timings(root);
         for (int i = 0; i < a.length(); i++) {
             JSONObject o = a.optJSONObject(i);
-            if (o != null && o.optLong("endedAt") >= fromMillis
+            if (o != null && !"cancelled".equals(o.optString("status"))
+                    && o.optLong("endedAt") >= fromMillis
                     && o.optLong("endedAt") < toMillis) {
                 total += Math.max(0, o.optLong("seconds"));
             }
@@ -660,7 +850,8 @@ public final class Store {
         JSONArray a = timings(root);
         for (int i = 0; i < a.length(); i++) {
             JSONObject o = a.optJSONObject(i);
-            if (o == null || o.optLong("endedAt") < fromMillis
+            if (o == null || "cancelled".equals(o.optString("status"))
+                    || o.optLong("endedAt") < fromMillis
                     || o.optLong("endedAt") >= toMillis) continue;
             String t = o.optString("title", "专注");
             Integer cur = map.get(t);
@@ -832,5 +1023,197 @@ public final class Store {
         for (JSONObject o : sortedCountdowns(root))
             if (o.optBoolean("pinned")) return o;
         return null;
+    }
+
+    // ---------- behavior timer checkpoints / cancel (v2.2) ----------
+    /** Add a checkpoint （记一次） to the active timer. Returns lap seconds
+     *  since start (or -1 if invalid). Checkpoints persist in activeTimer. */
+    public static long addCheckpoint(JSONObject active, long atMillis) {
+        if (active == null || active.optLong("startedAt") <= 0) return -1;
+        long started = active.optLong("startedAt");
+        if (atMillis < started) return -1;
+        try {
+            JSONArray cps = active.optJSONArray("checkpoints");
+            if (cps == null) {
+                cps = new JSONArray();
+                active.put("checkpoints", cps);
+            }
+            long prevAt = cps.length() == 0 ? started
+                    : cps.optJSONObject(cps.length() - 1).optLong("at", started);
+            JSONObject cp = new JSONObject();
+            cp.put("at", atMillis);
+            cp.put("elapsedSec", (atMillis - started) / 1000);
+            cp.put("lapSec", Math.max(0, (atMillis - prevAt) / 1000));
+            cps.put(cp);
+            return cp.optLong("elapsedSec");
+        } catch (JSONException e) {
+            return -1;
+        }
+    }
+
+    /** Build a finished timing record; status done/cancelled. Cancelled
+     *  records are retained in history but excluded from totals. */
+    public static JSONObject timingRecord(JSONObject active, String title,
+                                          long endedAt, String status) {
+        JSONObject rec = new JSONObject();
+        try {
+            long started = active.optLong("startedAt");
+            rec.put("id", newId());
+            rec.put("title", title == null || title.trim().isEmpty()
+                    ? active.optString("title", "专注") : title.trim());
+            rec.put("mode", active.optString("mode", "up"));
+            rec.put("startedAt", started);
+            rec.put("endedAt", Math.max(started, endedAt));
+            rec.put("seconds", Math.max(0, (Math.max(started, endedAt) - started) / 1000));
+            rec.put("status", "cancelled".equals(status) ? "cancelled" : "done");
+            JSONArray cps = active.optJSONArray("checkpoints");
+            rec.put("checkpoints", cps == null ? new JSONArray()
+                    : new JSONArray(cps.toString()));
+        } catch (JSONException ignored) {}
+        return rec;
+    }
+
+    // ---------- GitHub sync pure logic (v2.2) ----------
+    public static final int SYNC_UP_TO_DATE = 0;
+    public static final int SYNC_UPLOAD = 1;
+    public static final int SYNC_DOWNLOAD = 2;
+    public static final int SYNC_CONFLICT = 3;
+
+    /** Canonical JSON with sorted keys, for stable content hashing. */
+    public static String canonicalJson(Object v) {
+        StringBuilder sb = new StringBuilder();
+        canonicalInto(v, sb);
+        return sb.toString();
+    }
+
+    private static void canonicalInto(Object v, StringBuilder sb) {
+        if (v == null || v == JSONObject.NULL) {
+            sb.append("null");
+        } else if (v instanceof JSONObject) {
+            JSONObject o = (JSONObject) v;
+            List<String> keys = new ArrayList<>();
+            Iterator<String> it = o.keys();
+            while (it.hasNext()) keys.add(it.next());
+            Collections.sort(keys);
+            sb.append('{');
+            boolean first = true;
+            for (String k : keys) {
+                if (!first) sb.append(',');
+                first = false;
+                sb.append(JSONObject.quote(k)).append(':');
+                canonicalInto(o.opt(k), sb);
+            }
+            sb.append('}');
+        } else if (v instanceof JSONArray) {
+            JSONArray a = (JSONArray) v;
+            sb.append('[');
+            for (int i = 0; i < a.length(); i++) {
+                if (i > 0) sb.append(',');
+                canonicalInto(a.opt(i), sb);
+            }
+            sb.append(']');
+        } else if (v instanceof String) {
+            sb.append(JSONObject.quote((String) v));
+        } else if (v instanceof Number) {
+            double d = ((Number) v).doubleValue();
+            if (d == Math.floor(d) && !Double.isInfinite(d)) {
+                sb.append(String.valueOf(((Number) v).longValue()));
+            } else {
+                sb.append(String.valueOf(d));
+            }
+        } else {
+            sb.append(String.valueOf(v));
+        }
+    }
+
+    public static String contentHash(String text) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(text.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            return String.valueOf(text.hashCode());
+        }
+    }
+
+    /** Hash of the syncable data (local-only reminder queue excluded). */
+    public static String dataHash(JSONObject root) {
+        try {
+            JSONObject copy = new JSONObject(root.toString());
+            copy.remove("reminderQueue");
+            return contentHash(canonicalJson(copy));
+        } catch (JSONException e) {
+            return contentHash(root.toString());
+        }
+    }
+
+    /**
+     * Decide sync direction from hashes. baseLocal/baseRemote are the hashes
+     * recorded at the last successful sync (empty on first sync).
+     * Both sides changed since base (and differ) => conflict, never overwrite.
+     */
+    public static int decideSync(String localHash, String remoteHash,
+                                 String baseLocal, String baseRemote,
+                                 boolean remoteExists, boolean localEmpty) {
+        if (!remoteExists) return SYNC_UPLOAD;
+        if (localHash != null && localHash.equals(remoteHash)) return SYNC_UP_TO_DATE;
+        boolean firstSync = baseLocal == null || baseLocal.isEmpty()
+                || baseRemote == null || baseRemote.isEmpty();
+        if (firstSync) {
+            return localEmpty ? SYNC_DOWNLOAD : SYNC_CONFLICT;
+        }
+        boolean localChanged = !localHash.equals(baseLocal);
+        boolean remoteChanged = !remoteHash.equals(baseRemote);
+        if (localChanged && remoteChanged) return SYNC_CONFLICT;
+        if (localChanged) return SYNC_UPLOAD;
+        if (remoteChanged) return SYNC_DOWNLOAD;
+        return SYNC_UP_TO_DATE;
+    }
+
+    /** True when the local data has no user content yet (first-sync pull). */
+    public static boolean isDataEmpty(JSONObject root) {
+        return plans(root).length() == 0 && history(root).length() == 0
+                && timers(root).length() == 0 && timings(root).length() == 0
+                && habits(root).length() == 0 && expenses(root).length() == 0
+                && notes(root).length() == 0 && countdowns(root).length() == 0;
+    }
+
+    // ---------- sync config (separate private file; token never in data) ----------
+    private static File syncFile(Context ctx) {
+        return new File(ctx.getFilesDir(), "qingyouji-sync.json");
+    }
+
+    public static synchronized JSONObject loadSyncConfig(Context ctx) {
+        try {
+            File f = syncFile(ctx);
+            if (f.exists()) {
+                FileInputStream in = new FileInputStream(f);
+                byte[] buf = new byte[(int) f.length()];
+                int read = 0;
+                while (read < buf.length) {
+                    int n = in.read(buf, read, buf.length - read);
+                    if (n < 0) break;
+                    read += n;
+                }
+                in.close();
+                return new JSONObject(new String(buf, 0, read, StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) {}
+        return new JSONObject();
+    }
+
+    public static synchronized void saveSyncConfig(Context ctx, JSONObject cfg) {
+        try {
+            File tmp = new File(ctx.getFilesDir(), "qingyouji-sync.json.tmp");
+            FileOutputStream out = new FileOutputStream(tmp);
+            out.write(cfg.toString().getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            out.close();
+            File f = syncFile(ctx);
+            if (f.exists()) f.delete();
+            tmp.renameTo(f);
+        } catch (Exception ignored) {}
     }
 }

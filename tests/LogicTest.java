@@ -185,14 +185,104 @@ public class LogicTest {
         check("skipped excluded from focus", !hasSkip);
         check("plansOnDay today has new plan",
                 Store.plansOnDay(sr, Store.startOfDay(nowMs)).size() == 2);
+        // tomorrow: the one-time tomorrow plan + daily plan projected forward
         check("plansOnDay tomorrow", Store.plansOnDay(sr,
-                Store.startOfDay(nowMs) + 86400000L).size() == 1);
+                Store.startOfDay(nowMs) + 86400000L).size() == 2);
         JSONObject pst = new JSONObject().put("fontScale", 999).put("labelDo", "冲");
         check("paramInt clamp", Store.paramInt(pst, "fontScale", 100, 85, 130) == 130);
         check("paramInt default", Store.paramInt(pst, "animSpeed", 100, 50, 200) == 100);
         check("label custom", "冲".equals(Store.labelDo(pst)));
         check("label defaults", "晚点提醒我".equals(Store.labelSnooze(pst))
                 && "今天跳过".equals(Store.labelSkip(new JSONObject())));
+
+        // v2.2: one-time today plan + completed stays + all repeat types
+        JSONObject vr2 = new JSONObject();
+        long today0 = Store.startOfDay(nowMs);
+        JSONArray vp = new JSONArray();
+        vp.put(new JSONObject().put("id","once1").put("title","只一次的")
+                .put("due", today0 + 15L*3600000).put("repeat","once"));
+        vp.put(new JSONObject().put("id","daily1").put("title","每天的")
+                .put("due", today0 + 9L*3600000).put("repeat","daily"));
+        vp.put(new JSONObject().put("id","everyn1").put("title","每3天的")
+                .put("due", today0 + 10L*3600000).put("repeat","everyn").put("intervalDays",3));
+        vp.put(new JSONObject().put("id","weekly1").put("title","每周的")
+                .put("due", today0 + 11L*3600000).put("repeat","weekly")
+                .put("weekdays", new JSONArray().put(Store.dowMon1(Store.cal(nowMs)))));
+        vp.put(new JSONObject().put("id","monthly1").put("title","每月的")
+                .put("due", today0 + 12L*3600000).put("repeat","monthly"));
+        vp.put(new JSONObject().put("id","done1").put("title","已完成的")
+                .put("due", today0 + 13L*3600000).put("repeat","once"));
+        vr2.put("plans", vp);
+        vr2.put("history", new JSONArray());
+        Store.addHistory(vr2, "done1", "已完成的", "生活",
+                today0 + 13L*3600000, today0 + 13L*3600000 + 60000,
+                Store.ST_DONE, "plan", null);
+        // simulate completion removing the one-time plan
+        Store.removeById(Store.plans(vr2), "done1");
+        java.util.List<JSONObject> entries = Store.todayScheduleEntries(vr2, nowMs, 5);
+        java.util.Set<String> entryIds = new java.util.HashSet<>();
+        boolean doneVisible = false;
+        for (JSONObject e : entries) {
+            entryIds.add(e.optString("planId"));
+            if ("done1".equals(e.optString("planId"))
+                    && Store.ST_DONE.equals(e.optString("status"))) doneVisible = true;
+        }
+        check("one-time today plan in schedule entries", entryIds.contains("once1"));
+        check("daily today plan in schedule entries", entryIds.contains("daily1"));
+        check("everyn today plan in schedule entries", entryIds.contains("everyn1"));
+        check("weekly today plan in schedule entries", entryIds.contains("weekly1"));
+        check("monthly today plan in schedule entries", entryIds.contains("monthly1"));
+        check("completed stays visible in today schedule", doneVisible);
+        check("plansOnDay projects daily tomorrow",
+                Store.plansOnDay(vr2, today0 + 86400000L).size() >= 1);
+        // reminder queue
+        JSONObject qr = new JSONObject();
+        check("queue enqueue 1", Store.enqueueReminder(qr,"plan","a","main","A","",nowMs) == 1);
+        check("queue enqueue 2", Store.enqueueReminder(qr,"plan","b","main","B","",nowMs) == 2);
+        check("queue dedupe", Store.enqueueReminder(qr,"plan","a","main","A","",nowMs) == 2);
+        check("queue peek head", "a".equals(Store.peekReminder(qr).optString("id")));
+        check("queue dequeue head", "a".equals(Store.dequeueReminder(qr).optString("id")));
+        check("queue next is b", "b".equals(Store.peekReminder(qr).optString("id")));
+        Store.removeQueuedReminder(qr, "plan", "b");
+        check("queue empty after remove", Store.peekReminder(qr) == null);
+        // timer checkpoints + cancelled retained, excluded from totals
+        JSONObject act2 = new JSONObject().put("mode","up").put("title","看书")
+                .put("startedAt", due);
+        check("checkpoint 1 elapsed", Store.addCheckpoint(act2, due + 600000) == 600);
+        check("checkpoint 2 elapsed", Store.addCheckpoint(act2, due + 1500000) == 1500);
+        check("checkpoint lap", act2.optJSONArray("checkpoints")
+                .optJSONObject(1).optLong("lapSec") == 900);
+        JSONObject cancelledRec = Store.timingRecord(act2, "看书", due + 1800000, "cancelled");
+        check("cancelled record status", "cancelled".equals(cancelledRec.optString("status")));
+        check("cancelled record keeps checkpoints",
+                cancelledRec.optJSONArray("checkpoints").length() == 2);
+        JSONObject cr = new JSONObject();
+        cr.put("timings", new JSONArray().put(cancelledRec)
+                .put(Store.timingRecord(act2, "看书", due + 1800000, "done")));
+        check("cancelled excluded from totals",
+                Store.timingTotalSeconds(cr, Store.startOfDay(due), due + 86400000) == 1800);
+        // sync conflict decision (pure)
+        check("sync no remote upload", Store.decideSync("L","", "", "", false, false)
+                == Store.SYNC_UPLOAD);
+        check("sync equal up to date", Store.decideSync("X","X","A","B",true,false)
+                == Store.SYNC_UP_TO_DATE);
+        check("sync local changed upload", Store.decideSync("L2","R","L","R",true,false)
+                == Store.SYNC_UPLOAD);
+        check("sync remote changed download", Store.decideSync("L","R2","L","R",true,false)
+                == Store.SYNC_DOWNLOAD);
+        check("sync both changed conflict", Store.decideSync("L2","R2","L","R",true,false)
+                == Store.SYNC_CONFLICT);
+        check("sync first empty local download", Store.decideSync("L","R","","",true,true)
+                == Store.SYNC_DOWNLOAD);
+        check("sync first nonempty conflict", Store.decideSync("L","R","","",true,false)
+                == Store.SYNC_CONFLICT);
+        JSONObject canon1 = new JSONObject().put("b",1).put("a",2);
+        JSONObject canon2 = new JSONObject().put("a",2).put("b",1);
+        check("canonical hash stable",
+                Store.contentHash(Store.canonicalJson(canon1))
+                        .equals(Store.contentHash(Store.canonicalJson(canon2))));
+        check("dataHash excludes queue", Store.dataHash(qr)
+                .equals(Store.dataHash(new JSONObject())));
         System.out.println("RESULT pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);
     }
