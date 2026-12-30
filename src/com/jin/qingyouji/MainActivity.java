@@ -274,7 +274,6 @@ public class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
 
         ScrollView scroll = new ScrollView(this);
         pageScroll = scroll;
@@ -282,17 +281,27 @@ public class MainActivity extends Activity {
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         int sidePad = isLandscape() ? dp(72) : dp(20);
-        content.setPadding(sidePad, dp(10), sidePad, dp(104));
+        content.setPadding(sidePad, dp(10), sidePad, dp(128));
+        content.setClipToPadding(false);
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        root.addView(buildBottomNav());
         shell = new FrameLayout(this);
         shell.setBackgroundColor(BG);
+        shell.addView(ambientBackground(), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
         shell.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+        // v4.5 floating glass tab bar: content scrolls underneath it
+        View nav = buildBottomNav();
+        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(68));
+        navLp.gravity = Gravity.BOTTOM;
+        navLp.setMargins(dp(16), 0, dp(16), dp(14));
+        shell.addView(nav, navLp);
         buildFab(shell);
         setContentView(shell);
         instance = this;
@@ -473,9 +482,6 @@ public class MainActivity extends Activity {
     // hairline top, never changes shape; creation lives on the FAB.
     private View buildBottomNav() {
         navHost = new FrameLayout(this);
-        navHost.setBackgroundColor(BG);
-        navHost.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(65)));
         rebuildNav(false);
         return navHost;
     }
@@ -486,18 +492,14 @@ public class MainActivity extends Activity {
         for (int i = 0; i < tabViews.length; i++) {
             tabViews[i] = null; tabIcons[i] = null; tabLabels[i] = null; tabPills[i] = null;
         }
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        View hair = new View(this);
-        hair.setBackgroundColor(LINE);
-        wrap.addView(hair, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1) / 2)));
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(8), dp(4), dp(8), dp(6));
-        int glass = darkMode ? 0xE61C1C1E : 0xF2FFFFFF;
-        bar.setBackgroundColor(glass);
+        bar.setPadding(dp(6), dp(6), dp(6), dp(6));
+        bar.setBackground(glassBg(dp(34)));
+        bar.setElevation(dpf(14f));
+        if (Build.VERSION.SDK_INT >= 28)
+            bar.setOutlineSpotShadowColor(accentAlpha(0x66));
         Object[][] slots = {
                 {"今日", R.drawable.ic_today, 0},
                 {"规划", R.drawable.ic_calendar, 4},
@@ -511,15 +513,17 @@ public class MainActivity extends Activity {
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
             FrameLayout pill = new FrameLayout(this);
-            ImageView iv = icon((Integer) slot[1], FAINT, 23);
-            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(23), dp(23));
-            ivLp.gravity = Gravity.CENTER;
+            ImageView iv = icon((Integer) slot[1], FAINT, 22);
+            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(22), dp(22));
+            ivLp.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
+            ivLp.topMargin = dp(7);
             pill.addView(iv, ivLp);
-            item.addView(pill, new LinearLayout.LayoutParams(dp(52), dp(29)));
-            TextView label = tv(name, 11.5f, FAINT, false);
+            TextView label = tv(name, 11, FAINT, false);
             label.setGravity(Gravity.CENTER);
-            label.setPadding(0, dp(1), 0, 0);
-            item.addView(label);
+            label.setPadding(0, 0, 0, 0);
+            pill.addView(label, pillLabelLp());
+            item.addView(pill, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
             feedback(item);
             item.setContentDescription(name);
             item.setOnClickListener(new View.OnClickListener() {
@@ -527,11 +531,9 @@ public class MainActivity extends Activity {
             });
             tabViews[action] = item; tabIcons[action] = iv;
             tabLabels[action] = label; tabPills[action] = pill;
-            bar.addView(item, new LinearLayout.LayoutParams(0, dp(54), 1f));
+            bar.addView(item, new LinearLayout.LayoutParams(0, dp(56), 1f));
         }
-        wrap.addView(bar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
-        navHost.addView(wrap, new FrameLayout.LayoutParams(
+        navHost.addView(bar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         refreshNav(false);
@@ -546,8 +548,10 @@ public class MainActivity extends Activity {
      *  Shown on the four working tab homes only; opens a create sheet. */
     private void buildFab(FrameLayout shell) {
         fabBtn = new FrameLayout(this);
-        fabBtn.setBackground(ripple(rounded(ACCENT_FILL, dp(28), 0), 0x33FFFFFF));
-        fabBtn.setElevation(dp(6));
+        fabBtn.setBackground(ripple(accentGradient(dp(28)), 0x33FFFFFF));
+        fabBtn.setElevation(dpf(12f));
+        if (Build.VERSION.SDK_INT >= 28)
+            fabBtn.setOutlineSpotShadowColor(accentAlpha(0x99));
         ImageView iv = icon(R.drawable.ic_plus, ON_ACCENT, 26);
         FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(26), dp(26));
         ivLp.gravity = Gravity.CENTER;
@@ -572,7 +576,7 @@ public class MainActivity extends Activity {
         });
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(56), dp(56));
         lp.gravity = Gravity.BOTTOM | Gravity.END;
-        lp.setMargins(0, 0, dp(20), dp(81));
+        lp.setMargins(0, 0, dp(20), dp(96));
         shell.addView(fabBtn, lp);
     }
 
@@ -580,7 +584,15 @@ public class MainActivity extends Activity {
      *  small tinted icon tiles + caption, staggered entrance. Replaces the
      *  old large-icon vertical list. */
     private void showCreateSheet() {
+        if (fabBtn != null) fabBtn.animate().rotation(45f)
+                .setDuration(dur(260)).setInterpolator(appleEase()).start();
         final Dialog dialog = bottomSheet();
+        dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(android.content.DialogInterface d) {
+                if (fabBtn != null) fabBtn.animate().rotation(0f)
+                        .setDuration(dur(220)).setInterpolator(appleEase()).start();
+            }
+        });
         LinearLayout sheet = sheetLayout(dialog);
         TextView title = tv("新建", 20, INK, true);
         title.setPadding(dp(2), 0, dp(2), dp(2));
@@ -657,17 +669,19 @@ public class MainActivity extends Activity {
         for (int i = 0; i < tabViews.length; i++) {
             if (tabViews[i] == null) continue;
             boolean active = i == root;
-            tabIcons[i].setColorFilter(active ? TEAL_DEEP : FAINT);
-            tabLabels[i].setTextColor(active ? TEAL_DEEP : FAINT);
+            tabIcons[i].setColorFilter(active ? ON_ACCENT : FAINT);
+            tabLabels[i].setTextColor(active ? ON_ACCENT : FAINT);
             tabLabels[i].setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            tabPills[i].setBackground(active ? rounded(SOFT, dp(15), 0) : null);
+            tabPills[i].setBackground(active ? accentGradient(dp(28)) : null);
+            tabPills[i].setElevation(active ? dpf(6f) : 0);
             tabViews[i].setSelected(active);
             if (Build.VERSION.SDK_INT >= 30)
                 tabViews[i].setStateDescription(active ? "已选中" : null);
             if (animate && active) {
-                tabPills[i].setScaleX(0.92f);
-                tabPills[i].setAlpha(0.6f);
-                tabPills[i].animate().scaleX(1f).alpha(1f).setDuration(dur(220))
+                tabPills[i].setScaleX(0.82f); tabPills[i].setScaleY(0.82f);
+                tabPills[i].setAlpha(0.5f);
+                tabPills[i].animate().scaleX(1f).scaleY(1f).alpha(1f)
+                        .setDuration(dur(320))
                         .setInterpolator(appleEase()).start();
             }
         }
@@ -816,10 +830,12 @@ public class MainActivity extends Activity {
             View child = content.getChildAt(i);
             child.animate().cancel();
             child.setAlpha(0f);
-            child.setTranslationY(dir == 0 ? dp(16) : dp(4));
+            child.setTranslationY(dir == 0 ? dp(26) : dp(6));
+            child.setScaleX(0.985f); child.setScaleY(0.985f);
             child.setTranslationX(dir == 0 ? 0 : dir * dp(36));
             child.animate().alpha(1f).translationY(0).translationX(0)
-                    .setDuration(dur(300))
+                    .scaleX(1f).scaleY(1f)
+                    .setDuration(dur(380))
                     .setStartDelay(dur(Math.round(i * step)))
                     .setInterpolator(appleEase())
                     .start();
@@ -878,7 +894,7 @@ public class MainActivity extends Activity {
         Calendar calNow = Calendar.getInstance();
         TextView dateTitle = tv((calNow.get(Calendar.MONTH) + 1) + "月"
                 + calNow.get(Calendar.DAY_OF_MONTH) + "日 "
-                + Store.weekdayName(Store.dowMon1(calNow)), 30, INK, true);
+                + Store.weekdayName(Store.dowMon1(calNow)), 34, INK, true);
         dateTitle.setPadding(dp(2), dp(4), 0, 0);
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -886,7 +902,8 @@ public class MainActivity extends Activity {
         titleRow.addView(dateTitle, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         FrameLayout gear = new FrameLayout(this);
-        gear.setBackground(ripple(rounded(CARD, dp(24), LINE), accentAlpha(0x14)));
+        gear.setBackground(ripple(glassBg(dp(24)), accentAlpha(0x14)));
+        gear.setElevation(dpf(4f));
         ImageView gearIcon = icon(R.drawable.ic_settings, MUTED, 21);
         FrameLayout.LayoutParams gearLp = new FrameLayout.LayoutParams(dp(21), dp(21));
         gearLp.gravity = Gravity.CENTER;
@@ -917,9 +934,12 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setPadding(dp(18), dp(13), dp(18), dp(7));
+        hero.setPadding(dp(20), dp(16), dp(20), dp(10));
+        heroWrap.setElevation(dpf(14f));
+        if (Build.VERSION.SDK_INT >= 28)
+            heroWrap.setOutlineSpotShadowColor(accentAlpha(0x80));
         final int heroInk = darkMode ? Color.WHITE : INK;
-        final int heroSub = darkMode ? 0xD9FFFFFF : MUTED;
+        final int heroSub = darkMode ? 0xE6FFFFFF : 0xFF2B2B2E;
         if (!todayPending.isEmpty() && !focus.isEmpty()) {
             final JSONObject cur = focus.get(0);
             long due = cur.optLong("due");
@@ -967,7 +987,7 @@ public class MainActivity extends Activity {
                     : absSec < 48L * 3600 ? fmtDuration(absSec)
                     : (absSec / 86400) + "天" + ((absSec % 86400) / 3600) + "小时";
             TextView remainTv = tv(bigNum, 30, heroInk, true);
-            remainTv.setTextSize((absSec >= 48L * 3600 ? 27f : 33f)
+            remainTv.setTextSize((absSec >= 48L * 3600 ? 30f : 42f)
                     * fontScalePct / 100f);
             remainTv.setLetterSpacing(-0.02f);
             remainTv.setIncludeFontPadding(false);
@@ -979,6 +999,8 @@ public class MainActivity extends Activity {
             if (focus.size() > 1) {
                 LinearLayout nextCol = new LinearLayout(this);
                 nextCol.setOrientation(LinearLayout.VERTICAL);
+                nextCol.setBackground(glassBg(dp(16)));
+                nextCol.setPadding(dp(12), dp(4), dp(12), dp(4));
                 for (int i = 1; i < Math.min(3, focus.size()); i++) {
                     final JSONObject nx = focus.get(i);
                     LinearLayout nxRow = new LinearLayout(this);
@@ -1064,6 +1086,8 @@ public class MainActivity extends Activity {
             if (!upcoming.isEmpty()) {
                 LinearLayout nextCol = new LinearLayout(this);
                 nextCol.setOrientation(LinearLayout.VERTICAL);
+                nextCol.setBackground(glassBg(dp(16)));
+                nextCol.setPadding(dp(12), dp(4), dp(12), dp(4));
                 for (int i = 0; i < Math.min(2, upcoming.size()); i++) {
                     final JSONObject nx = upcoming.get(i);
                     LinearLayout nxRow = new LinearLayout(this);
@@ -1527,7 +1551,7 @@ public class MainActivity extends Activity {
                 super.onDraw(canvas);
                 float w = getWidth(), h = getHeight();
                 if (w <= 0 || h <= 0) return;
-                float r = dp(20);
+                float r = dp(28);
                 android.graphics.Path clip = new android.graphics.Path();
                 clip.addRoundRect(new android.graphics.RectF(0, 0, w, h),
                         r, r, android.graphics.Path.Direction.CW);
@@ -1535,13 +1559,13 @@ public class MainActivity extends Activity {
                 canvas.clipPath(clip);
                 Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
                 bg.setShader(new android.graphics.LinearGradient(0, 0, w, h,
-                        darkMode ? shade(TEAL_DEEP, 0.40f) : tint(TEAL_BRIGHT, 0.84f),
-                        darkMode ? shade(TEAL_DEEP, 0.62f) : tint(TEAL, 0.58f),
+                        darkMode ? shade(TEAL_DEEP, 0.45f) : tint(TEAL_BRIGHT, 0.62f),
+                        darkMode ? shade(TEAL_DEEP, 0.75f) : tint(TEAL, 0.30f),
                         android.graphics.Shader.TileMode.CLAMP));
                 canvas.drawRect(0, 0, w, h, bg);
                 // soft highlight, top right
                 Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
-                glow.setColor(darkMode ? 0x14FFFFFF : 0x40FFFFFF);
+                glow.setColor(darkMode ? 0x26FFFFFF : 0x66FFFFFF);
                 canvas.drawCircle(w * 0.88f, -h * 0.25f, w * 0.42f, glow);
                 // wave contours
                 Paint wave = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1549,8 +1573,9 @@ public class MainActivity extends Activity {
                 wave.setStrokeWidth(dpf(1f));
                 for (int i = 0; i < 9; i++) {
                     wave.setColor(i % 2 == 0
-                            ? (darkMode ? 0x1AFFFFFF : 0x2EFFFFFF)
-                            : (darkMode ? 0x14000000 : 0x140B6B6B));
+                            ? (darkMode ? 0x33FFFFFF : 0x59FFFFFF)
+                            : (darkMode ? 0x1A000000 : 0x260B6B6B));
+                    wave.setStrokeWidth(dpf(i % 3 == 0 ? 1.6f : 1f));
                     float baseY = h * (0.08f + i * 0.115f);
                     float amp = dp(7) + (i % 3) * dp(3);
                     float phase = i * 0.9f;
@@ -1633,7 +1658,7 @@ public class MainActivity extends Activity {
                 android.graphics.RectF band = new android.graphics.RectF(
                         pad, bandTop, w - pad, bandBot);
                 Paint bandPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                bandPaint.setColor(darkMode ? 0x2EFFFFFF : 0xA6FFFFFF);
+                bandPaint.setColor(darkMode ? 0x40FFFFFF : 0xCCFFFFFF);
                 canvas.drawRoundRect(band, dp(8), dp(8), bandPaint);
                 Paint bandStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
                 bandStroke.setStyle(Paint.Style.STROKE);
@@ -1938,7 +1963,8 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(10), dp(12), dp(10));
-        row.setBackground(ripple(rounded(CARD, dp(20), LINE), accentAlpha(0x14)));
+        row.setBackground(ripple(cardBg(dp(20)), accentAlpha(0x14)));
+        elevateCard(row);
         FrameLayout circle = new FrameLayout(this);
         GradientDrawable cd = new GradientDrawable();
         cd.setShape(GradientDrawable.OVAL);
@@ -1953,9 +1979,13 @@ public class MainActivity extends Activity {
                     toast("还没到时间");
                     return;
                 }
-                Scheduler.completePlan(MainActivity.this, p.optString("id"));
-                toast("已完成");
-                render();
+                popCheck(circle, new Runnable() {
+                    @Override public void run() {
+                        Scheduler.completePlan(MainActivity.this, p.optString("id"));
+                        toast("已完成");
+                        render();
+                    }
+                });
             }
         });
         FrameLayout circleHit = new FrameLayout(this);
@@ -2010,8 +2040,8 @@ public class MainActivity extends Activity {
         chip.setOrientation(LinearLayout.VERTICAL);
         chip.setGravity(Gravity.CENTER);
         chip.setPadding(dp(4), dp(14), dp(4), dp(12));
-        chip.setBackground(ripple(rounded(CARD, dp(16), LINE), accentAlpha(0x1A)));
-        chip.setElevation(0);
+        chip.setBackground(ripple(cardBg(dp(18)), accentAlpha(0x1A)));
+        elevateCard(chip);
         FrameLayout iconWrap = new FrameLayout(this);
         iconWrap.setBackground(rounded(SOFT, dp(20), 0));
         ImageView iv = icon(iconRes, TEAL, 20);
@@ -2115,7 +2145,8 @@ public class MainActivity extends Activity {
         TextView back = tv("‹", 28, TEAL_DEEP, false);
         back.setGravity(Gravity.CENTER);
         back.setPadding(0, 0, 0, dp(3));
-        back.setBackground(ripple(rounded(0, dp(20), 0), accentAlpha(0x1A)));
+        back.setBackground(ripple(glassBg(dp(24)), accentAlpha(0x1A)));
+        back.setElevation(dpf(3f));
         back.setContentDescription("返回");
         feedback(back);
         back.setOnClickListener(new View.OnClickListener() {
@@ -2125,11 +2156,16 @@ public class MainActivity extends Activity {
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(dp(4), 0, 0, 0);
-        TextView t = tv(title, 28, INK, true);
+        TextView t = tv(title, 30, INK, true);
         t.setPadding(0, 0, 0, 0);
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(t);
+        View anchor = new View(this);
+        anchor.setBackground(accentGradient(dp(3)));
+        LinearLayout.LayoutParams anchorLp = new LinearLayout.LayoutParams(dp(36), dp(5));
+        anchorLp.setMargins(dp(1), dp(6), 0, 0);
+        texts.addView(anchor, anchorLp);
         if (sub != null && !sub.isEmpty()) {
             TextView s = tv(sub, 13, MUTED, false);
             s.setSingleLine(true);
@@ -2299,7 +2335,8 @@ public class MainActivity extends Activity {
                                 : timerCount + " 个进行中", 10}};
         LinearLayout group = new LinearLayout(this);
         group.setOrientation(LinearLayout.VERTICAL);
-        group.setBackground(rounded(CARD, dp(16), LINE));
+        group.setBackground(cardBg(dp(20)));
+        elevateCard(group);
         group.setPadding(0, dp(4), 0, dp(4));
         LinearLayout.LayoutParams groupLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2330,8 +2367,8 @@ public class MainActivity extends Activity {
         row.setPadding(dp(14), dp(8), dp(14), dp(8));
         row.setBackground(ripple(rounded(0, dp(12), 0), accentAlpha(0x14)));
         FrameLayout tile = new FrameLayout(this);
-        tile.setBackground(rounded(darkenForContrast(
-                moduleIconColor(tab), Color.WHITE, 3.1), dp(8), 0));
+        tile.setBackground(tileGradient(moduleIconColor(tab), dp(11)));
+        tile.setElevation(dpf(3f));
         ImageView iv = icon(iconRes, Color.WHITE, 16);
         FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(16), dp(16));
         ivLp.gravity = Gravity.CENTER;
@@ -2532,10 +2569,11 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(10), dp(14), dp(10));
         row.setMinimumHeight(dp(58));
-        row.setBackground(ripple(rounded(CARD, dp(14), LINE), accentAlpha(0x1A)));
+        row.setBackground(ripple(cardBg(dp(18)), accentAlpha(0x1A)));
+        elevateCard(row);
         FrameLayout iconWrap = new FrameLayout(this);
-        iconWrap.setBackground(rounded(darkenForContrast(
-                moduleIconColor(tab), Color.WHITE, 3.1), dp(8), 0));
+        iconWrap.setBackground(tileGradient(moduleIconColor(tab), dp(11)));
+        iconWrap.setElevation(dpf(3f));
         ImageView iv = icon(iconRes, Color.WHITE, 17);
         FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(17), dp(17));
         ivLp.gravity = Gravity.CENTER;
@@ -2582,9 +2620,14 @@ public class MainActivity extends Activity {
         head.setPadding(0, dp(8), 0, dp(14));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        TextView t = tv(title, 30, INK, true);
+        TextView t = tv(title, 34, INK, true);
         t.setPadding(dp(2), 0, 0, 0);
         texts.addView(t);
+        View anchor = new View(this);
+        anchor.setBackground(accentGradient(dp(3)));
+        LinearLayout.LayoutParams anchorLp = new LinearLayout.LayoutParams(dp(44), dp(5));
+        anchorLp.setMargins(dp(3), dp(7), 0, 0);
+        texts.addView(anchor, anchorLp);
         if (sub != null) {
             TextView s = tv(sub, 13, MUTED, false);
             s.setPadding(dp(2), dp(2), 0, 0);
@@ -2594,7 +2637,8 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (gear) {
             FrameLayout g = new FrameLayout(this);
-            g.setBackground(ripple(rounded(CARD, dp(24), LINE), accentAlpha(0x14)));
+            g.setBackground(ripple(glassBg(dp(24)), accentAlpha(0x14)));
+            g.setElevation(dpf(4f));
             ImageView gi = icon(R.drawable.ic_settings, MUTED, 21);
             FrameLayout.LayoutParams giLp = new FrameLayout.LayoutParams(dp(21), dp(21));
             giLp.gravity = Gravity.CENTER;
@@ -3846,8 +3890,17 @@ public class MainActivity extends Activity {
                     + h.optString("title"));
             circleHit.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    Store.toggleHabitCheck(h, now);
-                    saveAndRender(root);
+                    if (!checked) {
+                        popCheck(circle, new Runnable() {
+                            @Override public void run() {
+                                Store.toggleHabitCheck(h, now);
+                                saveAndRender(root);
+                            }
+                        });
+                    } else {
+                        Store.toggleHabitCheck(h, now);
+                        saveAndRender(root);
+                    }
                 }
             });
             row.addView(circleHit, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -6653,8 +6706,8 @@ public class MainActivity extends Activity {
 
         SwipeLayout card = new SwipeLayout();
         card.setPadding(dp(14), dp(4), dp(14), dp(6));
-        card.setBackground(rounded(CARD, dp(16), LINE));
-        card.setElevation(0);
+        card.setBackground(cardBg(dp(20)));
+        elevateCard(card);
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cardLp.setMargins(0, 0, 0, dp(12));
@@ -6924,8 +6977,8 @@ public class MainActivity extends Activity {
 
         SwipeLayout card = new SwipeLayout();
         card.setPadding(dp(14), dp(4), dp(14), dp(12));
-        card.setBackground(rounded(CARD, dp(16), LINE));
-        card.setElevation(0);
+        card.setBackground(cardBg(dp(20)));
+        elevateCard(card);
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cardLp.setMargins(0, 0, 0, dp(12));
@@ -7586,14 +7639,15 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
         card.setPadding(dp(6), dp(12), dp(6), dp(10));
-        card.setBackground(rounded(CARD, dp(16), LINE));
-        card.setElevation(0);
-        TextView v = tv(value, 20, TEAL_DEEP, true);
+        card.setBackground(cardBg(dp(20)));
+        elevateCard(card);
+        TextView v = tv(value, 22, TEAL_DEEP, true);
         v.setGravity(Gravity.CENTER);
         v.setSingleLine(true);
         v.setEllipsize(android.text.TextUtils.TruncateAt.END);
         v.setPadding(0, 0, 0, 0);
         card.addView(v);
+        animateNumber(v, value);
         TextView l = tv(label, 12, MUTED, false);
         l.setGravity(Gravity.CENTER);
         l.setPadding(0, dp(3), 0, 0);
@@ -8149,7 +8203,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 4.4", new View.OnClickListener() {
+                "版本 4.5", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -8159,7 +8213,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v4.4", new View.OnClickListener() {
+                "v4.5", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -8167,7 +8221,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v4.4 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v4.5 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -9114,6 +9168,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v4.5", "界面大升级：悬浮玻璃底栏、青色氛围背景、卡片分层阴影、英雄卡加深加光晕；完成打勾有弹出动画，数字会滚动，新建按钮会旋转。"},
                 {"v4.4", "规划模块重构：日历顶栏一行式，点标题跳转日期；桌面小组件 2×1 到 4×4 六种尺寸，内容随大小变化；诗词文学用内置宋体。"},
                 {"v4.3", "同步失败会自动间隔重试，有冲突时暂停自动同步；导入前先确认并保存快照，可恢复；修复导入丢收藏等问题；默认浅色主题；完成率只算已到期的，未来单列；文案精简。"},
                 {"v4.2", "今日时间轴常驻显示；日期条连续滑动选日期；日历周/月/年紧凑一屏。"},
@@ -12365,6 +12420,131 @@ public class MainActivity extends Activity {
                 (int) (Color.blue(color) * factor));
     }
 
+
+    // ---------- v4.5 visible material system ----------
+    private FrameLayout.LayoutParams pillLabelLp() {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        lp.bottomMargin = dp(6);
+        return lp;
+    }
+    private GradientDrawable tileGradient(int color, int radiusPx) {
+        int base = darkenForContrast(color, Color.WHITE, 3.1);
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{shade(base, 1.25f), base});
+        d.setCornerRadius(radiusPx);
+        return d;
+    }
+    private GradientDrawable glassBg(int radiusPx) {
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                darkMode ? new int[]{0xE63A3A3E, 0xE61C1C1E}
+                        : new int[]{0xF2FFFFFF, 0xD9FFFFFF});
+        d.setCornerRadius(radiusPx);
+        d.setStroke(Math.max(1, dp(1)), darkMode ? 0x40FFFFFF : 0x99FFFFFF);
+        return d;
+    }
+    private GradientDrawable accentGradient(int radiusPx) {
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{darkMode ? TEAL_BRIGHT : shade(ACCENT_FILL, 1.18f), ACCENT_FILL});
+        d.setCornerRadius(radiusPx * cornerPct / 100f);
+        return d;
+    }
+    private GradientDrawable cardBg(int radiusPx) {
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                darkMode ? new int[]{0xFF26262A, CARD}
+                        : new int[]{0xFFFFFFFF, tint(TEAL_BRIGHT, 0.94f)});
+        d.setCornerRadius(radiusPx * cornerPct / 100f);
+        d.setStroke(Math.max(1, dp(1) / 2), darkMode ? 0x33FFFFFF : 0x1A0B6B6B);
+        return d;
+    }
+    private void elevateCard(View v) {
+        v.setElevation(dpf(darkMode ? 2f : 3f));
+        if (Build.VERSION.SDK_INT >= 28)
+            v.setOutlineSpotShadowColor(accentAlpha(0x40));
+    }
+    private View ambientBackground() {
+        View v = new View(this) {
+            @Override protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                float w = getWidth(), h = getHeight();
+                if (w <= 0 || h <= 0) return;
+                Paint base = new Paint();
+                base.setShader(new android.graphics.LinearGradient(0, 0, 0, h,
+                        darkMode ? 0xFF0A1214 : tint(TEAL_BRIGHT, 0.90f),
+                        BG, android.graphics.Shader.TileMode.CLAMP));
+                canvas.drawRect(0, 0, w, h, base);
+                Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+                glow.setShader(new android.graphics.RadialGradient(
+                        w * 0.92f, -h * 0.04f, w * 0.85f,
+                        accentAlpha(darkMode ? 0x59 : 0x4D), 0x00000000,
+                        android.graphics.Shader.TileMode.CLAMP));
+                canvas.drawRect(0, 0, w, h, glow);
+                Paint glow2 = new Paint(Paint.ANTI_ALIAS_FLAG);
+                glow2.setShader(new android.graphics.RadialGradient(
+                        -w * 0.1f, h * 1.02f, w * 0.8f,
+                        accentAlpha(darkMode ? 0x33 : 0x2E), 0x00000000,
+                        android.graphics.Shader.TileMode.CLAMP));
+                canvas.drawRect(0, 0, w, h, glow2);
+                Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG);
+                arc.setStyle(Paint.Style.STROKE);
+                arc.setStrokeWidth(dpf(1f));
+                for (int i = 0; i < 5; i++) {
+                    arc.setColor(accentAlpha(darkMode ? 0x1F : 0x1A));
+                    canvas.drawCircle(w * 1.02f, -h * 0.06f, w * (0.35f + i * 0.16f), arc);
+                }
+            }
+        };
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return v;
+    }
+    private void animateNumber(final TextView tv, final String value) {
+        try {
+            final long target = Long.parseLong(value.trim());
+            if (target <= 0 || target > 100000 || dur(1) == 0) return;
+            android.animation.ValueAnimator va =
+                    android.animation.ValueAnimator.ofInt(0, (int) target);
+            va.setDuration(dur(650));
+            va.setInterpolator(appleEase());
+            va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                    tv.setText(String.valueOf(a.getAnimatedValue()));
+                }
+            });
+            va.start();
+        } catch (Exception ignored) { }
+    }
+    private void popCheck(final FrameLayout circle, final Runnable after) {
+        if (Boolean.TRUE.equals(circle.getTag())) return;
+        circle.setTag(Boolean.TRUE);
+        GradientDrawable cd = new GradientDrawable();
+        cd.setShape(GradientDrawable.OVAL);
+        cd.setColor(ACCENT_FILL);
+        circle.setBackground(cd);
+        circle.removeAllViews();
+        ImageView ck = icon(R.drawable.ic_check, ON_ACCENT, 16);
+        FrameLayout.LayoutParams ckLp = new FrameLayout.LayoutParams(dp(16), dp(16));
+        ckLp.gravity = Gravity.CENTER;
+        circle.addView(ck, ckLp);
+        circle.setScaleX(0.6f); circle.setScaleY(0.6f);
+        circle.animate().scaleX(1.18f).scaleY(1.18f).setDuration(dur(160))
+                .setInterpolator(appleEase())
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        circle.animate().scaleX(1f).scaleY(1f)
+                                .setDuration(dur(140)).setInterpolator(appleEase()).start();
+                    }
+                }).start();
+        circle.performHapticFeedback(Build.VERSION.SDK_INT >= 30
+                ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY);
+        mainHandler.postDelayed(after, dur(340));
+    }
+
     private GradientDrawable rounded(int fill, int radiusPx, int strokeColor) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill);
@@ -12406,11 +12586,20 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
-    private TextView sectionTitle(String text) {
-        // iOS grouped-list section header: Footnote, secondary label
-        TextView t = tv(text, 13, MUTED, false);
-        t.setPadding(dp(2), dp(24), 0, dp(8));
-        return t;
+    private View sectionTitle(String text) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(2), dp(26), 0, dp(10));
+        View bar = new View(this);
+        bar.setBackground(accentGradient(dp(3)));
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(5), dp(20));
+        barLp.setMargins(0, 0, dp(9), 0);
+        row.addView(bar, barLp);
+        TextView t = tv(text, 19, INK, true);
+        t.setPadding(0, 0, 0, 0);
+        row.addView(t);
+        return row;
     }
 
     private View spacer(int heightDp) {
@@ -12424,8 +12613,8 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
-        card.setBackground(rounded(CARD, dp(16), LINE));
-        card.setElevation(0);
+        card.setBackground(cardBg(dp(20)));
+        elevateCard(card);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, 0, dp(12));
@@ -12479,8 +12668,8 @@ public class MainActivity extends Activity {
         btn.setGravity(Gravity.CENTER);
         btn.setPadding(dp(5), 0, dp(5), 0);
         if (primary) {
-            btn.setBackground(ripple(rounded(ACCENT_FILL, dp(12), 0), 0x33FFFFFF));
-            btn.setElevation(0);
+            btn.setBackground(ripple(accentGradient(dp(14)), 0x33FFFFFF));
+            btn.setElevation(dpf(4f));
         } else {
             btn.setBackground(ripple(rounded(SOFT2, dp(12), 0), accentAlpha(0x1A)));
         }
@@ -12506,8 +12695,8 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
-        card.setBackground(rounded(CARD, dp(16), LINE));
-        card.setElevation(0);
+        card.setBackground(cardBg(dp(20)));
+        elevateCard(card);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, 0, dp(14));
@@ -12587,7 +12776,7 @@ public class MainActivity extends Activity {
                     .start();
         }
         if (selected) {
-            chip.setBackground(ripple(rounded(ACCENT_FILL, dp(10), 0), 0x33FFFFFF));
+            chip.setBackground(ripple(accentGradient(dp(12)), 0x33FFFFFF));
             chip.setTextColor(ON_ACCENT);
             chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             chip.setElevation(0);
