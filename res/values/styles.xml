@@ -4,8 +4,8 @@
         <item name="android:colorPrimary">#0FB5BA</item>
         <item name="android:colorPrimaryDark">#0A8A94</item>
         <item name="android:colorAccent">#10A8A0</item>
-        <item name="android:windowBackground">#F0FAF9</item>
-        <item name="android:statusBarColor">#F0FAF9</item>
+        <item name="android:windowBackground">@drawable/splash_window</item>
+        <item name="android:statusBarColor">#E6F7F4</item>
         <item name="android:navigationBarColor">#F0FAF9</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>

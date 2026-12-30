@@ -9720,7 +9720,7 @@ applySans(meta, overdue);
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 6.1", new View.OnClickListener() {
+                "版本 6.2", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -9730,7 +9730,7 @@ applySans(meta, overdue);
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v6.1", new View.OnClickListener() {
+                "v6.2", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -9738,7 +9738,7 @@ applySans(meta, overdue);
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v6.1 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v6.2 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -10693,6 +10693,7 @@ applySans(meta, overdue);
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v6.2", "启动画面改好：浅青背景、图标居中、底部有青悠记名字，不再一圈黑边。"},
                 {"v6.1", "规划卡右上角三点改正常图标，不再散成几个点；标签太多时自动换行，不再被卡片边缘切掉一半。英雄卡保持没框。"},
                 {"v6.0", "「接下来」去掉白框，改回没框：接下来的任务直接是列表行，用分隔线分开，没有白底和边框，贴着英雄卡背景。完成仍原地变状态不闪。"},
                 {"v5.9", "「接下来」框只在真的有接下来任务时才出现，有几件显示几行；没有下一件或今天都完成时不再框出一块空地，英雄卡变紧凑。"},
