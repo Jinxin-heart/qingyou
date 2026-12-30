@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">青悠记</string>
-    <string name="widget_desc">显示下一条规划和今日待办</string>
+    <string name="widget_desc">下一条规划和今日待办，可调整大小</string>
+    <string name="widget_desc_2x1">青悠记 2x1，下一条规划和今日待办，可调整大小</string>
+    <string name="widget_desc_2x2">青悠记 2x2，下一条规划和今日待办，可调整大小</string>
+    <string name="widget_desc_4x1">青悠记 4x1，下一条规划和今日待办，可调整大小</string>
+    <string name="widget_desc_4x2">青悠记 4x2，下一条规划和今日待办，可调整大小</string>
+    <string name="widget_desc_4x3">青悠记 4x3，下一条规划和今日待办，可调整大小</string>
+    <string name="widget_desc_4x4">青悠记 4x4，下一条规划和今日待办，可调整大小</string>
 </resources>

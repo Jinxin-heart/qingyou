@@ -2,7 +2,7 @@
 
 > 目的：即使原开发者/原 agent 的记忆全部丢失，clone 本仓库后读完本文 +
 > `README.md` + `CHANGELOG.md` + `DESIGN.md`，即可继续开发、构建、发版。
-> 最后更新：v4.3（2026-12-30，versionCode 30）。
+> 最后更新：v4.4（2026-12-30，versionCode 31）。
 
 ## 1. 这是什么
 
@@ -83,7 +83,7 @@ src/com/jin/qingyouji/
   PopupActivity.java  锁屏全屏提醒弹窗（三选一）
   ReminderReceiver.java / BootReceiver.java  闹钟接收 / 开机·升级·改时重排
   GitHubSync.java     可选同步（GitHub Contents API，仅 api.github.com）
-  WidgetProvider.java 桌面小组件（下一条规划 + 今日剩余）
+  WidgetProvider.java 桌面小组件（2×1–4×4 六入口全 resize，内容按大小分档，点击 openTab 直达页）；Widget2x1.java 等为各尺寸入口
   Poems.java / Literature.java  内置文学数据（公版文本）
 res/                  图标矢量 drawable、mipmap、主题、widget 配置
 tools/make_icon.py    图标生成（波纹圆环，参数化；PNG 不入仓可复现）
@@ -206,3 +206,4 @@ CHANGELOG.md          全部版本历史（v1.0 起，真实记录不补造）
   完成（分母只算已到期、未来单列）、月格/周行/年卡读屏+选中态、planSegment 选中态、
   vivid 文字色换 *_TEXT、默认浅色、FAB 日历/提醒直达；去 AI 味文案（副标题改数据、
   空状态一行、Toast 精简、分组改专注/记录/阅读、去 📌）；逻辑测试 194 项。
+- v4.4：规划模块重构（calTopBar 一行顶栏、段控件收紧、月页去重复统计）；小组件六尺寸+高清预览；内置宋体子集（res/font，tools/subset_serif.py），质感优先不压体积。

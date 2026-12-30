@@ -315,6 +315,7 @@ public class MainActivity extends Activity {
             rebuildNav(false);
         }
 
+        applyOpenTabIntent(getIntent());
         requestNotificationPermissionIfNeeded();
         Scheduler.rescheduleAll(this);
         render();
@@ -324,6 +325,23 @@ public class MainActivity extends Activity {
                 && syncCfg.optBoolean("autoPull", true)) {
             syncNow(false);
         }
+    }
+
+    /** Desktop-widget deep link: openTab extra selects the page. */
+    private void applyOpenTabIntent(android.content.Intent intent) {
+        if (intent == null) return;
+        int tab = intent.getIntExtra("openTab", -1);
+        if (tab == 0 || tab == 4 || tab == 1 || tab == 10 || tab == 11
+                || tab == 14) currentTab = tab;
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        int before = currentTab;
+        applyOpenTabIntent(intent);
+        if (currentTab != before) { rebuildNav(false); render(); }
     }
 
     @Override
@@ -2655,8 +2673,8 @@ public class MainActivity extends Activity {
     private View planSegment(int current) {
         LinearLayout track = new LinearLayout(this);
         track.setOrientation(LinearLayout.HORIZONTAL);
-        track.setPadding(dp(4), dp(4), dp(4), dp(4));
-        track.setBackground(rounded(SOFT2, dp(16), 0));
+        track.setPadding(dp(3), dp(3), dp(3), dp(3));
+        track.setBackground(rounded(SOFT2, dp(13), 0));
         String[] names = {"规划", "日历", "提醒", "倒数日"};
         final int[] tabs = {4, 1, 10, 14};
         for (int i = 0; i < names.length; i++) {
@@ -2664,10 +2682,10 @@ public class MainActivity extends Activity {
             boolean selected = tab == current;
             TextView seg = tv(names[i], 14, selected ? INK : MUTED, selected);
             seg.setGravity(Gravity.CENTER);
-            seg.setPadding(0, dp(10), 0, dp(10));
-            seg.setMinHeight(dp(48));
-            if (selected) seg.setBackground(rounded(darkMode ? LINE : CARD, dp(12), 0));
-            else seg.setBackground(ripple(rounded(0, dp(12), 0), accentAlpha(0x14)));
+            seg.setPadding(0, dp(8), 0, dp(8));
+            seg.setMinHeight(dp(42));
+            if (selected) seg.setBackground(rounded(darkMode ? LINE : CARD, dp(10), 0));
+            else seg.setBackground(ripple(rounded(0, dp(10), 0), accentAlpha(0x14)));
             seg.setSelected(selected);
             seg.setContentDescription(names[i] + (selected ? "，已选中" : ""));
             if (Build.VERSION.SDK_INT >= 30)
@@ -2682,7 +2700,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dp(14));
+        lp.setMargins(0, 0, 0, dp(10));
         track.setLayoutParams(lp);
         return track;
     }
@@ -4854,6 +4872,7 @@ public class MainActivity extends Activity {
         top.addView(more);
         card.addView(top);
         TextView line = tv(poem[0], 17, INK, true);
+        applySerif(line, true);
         line.setPadding(0, dp(8), 0, 0);
         line.setLineSpacing(dp(4), 1f);
         card.addView(line);
@@ -5108,6 +5127,7 @@ public class MainActivity extends Activity {
         TextView label = tv("每日哲思 · 文学 ›", 12.5f, TEAL_DEEP, true);
         card.addView(label);
         TextView line = tv(f[0], 16, INK, true);
+        applySerif(line, true);
         line.setPadding(0, dp(8), 0, 0);
         line.setLineSpacing(dp(4), 1f);
         card.addView(line);
@@ -5174,6 +5194,7 @@ public class MainActivity extends Activity {
         box.setBackground(rounded(CARD, dp(24), LINE));
         TextView title = tv(f[0], "idiom".equals(kind) || "classic".equals(kind) ? 26 : 21,
                 INK, true);
+        applySerif(title, true);
         title.setLineSpacing(dp(6), 1f);
         box.addView(title);
         String meta = "";
@@ -5186,6 +5207,7 @@ public class MainActivity extends Activity {
         box.addView(m);
         if ("classic".equals(kind) && f.length > 5) {
             TextView body = tv(f[3], 17, INK, false);
+            applySerif(body, false);
             body.setLineSpacing(dp(9), 1f);
             body.setPadding(0, dp(18), 0, 0);
             box.addView(body);
@@ -5399,6 +5421,7 @@ public class MainActivity extends Activity {
         sheet.setPadding(dp(22), dp(26), dp(22), dp(24));
         sheet.setBackground(rounded(CARD, dp(24), LINE));
         TextView title = tv(p[0], 27, INK, true);
+        applySerif(title, true);
         title.setGravity(Gravity.CENTER);
         sheet.addView(title);
         StringBuilder metaSb = new StringBuilder();
@@ -5413,6 +5436,7 @@ public class MainActivity extends Activity {
         meta.setPadding(0, dp(10), 0, dp(20));
         sheet.addView(meta);
         TextView body = tv(p[5], 18, INK, false);
+        applySerif(body, false);
         body.setGravity(Gravity.CENTER);
         body.setLineSpacing(dp(11), 1f);
         sheet.addView(body);
@@ -5597,22 +5621,18 @@ public class MainActivity extends Activity {
         tabHead("规划", "全部规划 · " + Store.plans(root).length() + " 条", false);
         content.addView(planSegment(4));
         final List<JSONObject> plans = Store.sortedPlans(root);
-        TextView sub = tv(plans.isEmpty() ? "还没有规划"
-                : "共 " + plans.size() + " 条", 14, MUTED, false);
-        sub.setPadding(dp(2), 0, 0, dp(14));
-        content.addView(sub);
 
         // search field
         LinearLayout searchBox = new LinearLayout(this);
         searchBox.setOrientation(LinearLayout.HORIZONTAL);
         searchBox.setGravity(Gravity.CENTER_VERTICAL);
         searchBox.setPadding(dp(14), dp(4), dp(14), dp(4));
-        searchBox.setBackground(rounded(CARD, dp(18), 0));
+        searchBox.setBackground(rounded(CARD, dp(12), 0));
         searchBox.setElevation(0);
         ImageView searchIcon = icon(R.drawable.ic_search, FAINT, 19);
         searchBox.addView(searchIcon, new LinearLayout.LayoutParams(dp(19), dp(19)));
         final EditText searchInput = new EditText(this);
-        searchInput.setHint("搜索规划标题、备注或分类");
+        searchInput.setHint("搜索规划");
         searchInput.setHintTextColor(MUTED);
         searchInput.setText(allQuery);
         searchInput.setTextSize(15 * fontScalePct / 100f);
@@ -6373,7 +6393,7 @@ public class MainActivity extends Activity {
                             final String presetTitle, final int presetMinutes) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(18), dp(18), dp(18), dp(16));
+        card.setPadding(dp(14), dp(14), dp(14), dp(12));
         card.setBackground(ripple(rounded(CARD, dp(16), LINE), accentAlpha(0x1A)));
         card.setElevation(0);
         FrameLayout iconWrap = new FrameLayout(this);
@@ -6382,9 +6402,9 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(24), dp(24));
         ivLp.gravity = Gravity.CENTER;
         iconWrap.addView(iv, ivLp);
-        card.addView(iconWrap, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView l = tv(label, 16.5f, INK, true);
-        l.setPadding(0, dp(12), 0, 0);
+        card.addView(iconWrap, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        TextView l = tv(label, 16, INK, true);
+        l.setPadding(0, dp(10), 0, 0);
         card.addView(l);
         TextView s = tv(sub, 12.5f, MUTED, false);
         s.setPadding(0, dp(2), 0, 0);
@@ -6406,18 +6426,18 @@ public class MainActivity extends Activity {
     private View calViewSegment() {
         LinearLayout track = new LinearLayout(this);
         track.setOrientation(LinearLayout.HORIZONTAL);
-        track.setPadding(dp(4), dp(4), dp(4), dp(4));
-        track.setBackground(rounded(SOFT2, dp(16), 0));
+        track.setPadding(dp(3), dp(3), dp(3), dp(3));
+        track.setBackground(rounded(SOFT2, dp(13), 0));
         String[] names = {"周", "月", "年"};
         for (int i = 0; i < names.length; i++) {
             final int mode = i;
             boolean selected = mode == calViewMode;
             TextView seg = tv(names[i], 14, selected ? INK : MUTED, selected);
             seg.setGravity(Gravity.CENTER);
-            seg.setPadding(0, dp(10), 0, dp(10));
-            seg.setMinHeight(dp(48));
-            if (selected) seg.setBackground(rounded(darkMode ? LINE : CARD, dp(12), 0));
-            else seg.setBackground(ripple(rounded(0, dp(12), 0), accentAlpha(0x14)));
+            seg.setPadding(0, dp(8), 0, dp(8));
+            seg.setMinHeight(dp(42));
+            if (selected) seg.setBackground(rounded(darkMode ? LINE : CARD, dp(10), 0));
+            else seg.setBackground(ripple(rounded(0, dp(10), 0), accentAlpha(0x14)));
             feedback(seg);
             seg.setSelected(selected);
             if (Build.VERSION.SDK_INT >= 30)
@@ -6552,23 +6572,67 @@ public class MainActivity extends Activity {
         return col;
     }
 
-    private LinearLayout calNavRow(String title, View.OnClickListener prev,
-                                   View.OnClickListener next) {
+    /** Apple-Calendar style one-line top bar (v4.4): title left (tap =
+     *  jump/pick), optional plain-text 今天, plain ‹ › glyphs right.
+     *  No grey pills, no big circles; 48dp hit areas kept. */
+    private LinearLayout calTopBar(String title, String prevCd, String nextCd,
+                                   View.OnClickListener prev,
+                                   View.OnClickListener next,
+                                   View.OnClickListener titleClick,
+                                   String todayLabel,
+                                   View.OnClickListener todayClick) {
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setGravity(Gravity.CENTER_VERTICAL);
-        nav.addView(navArrow("‹", prev));
-        TextView t = tv(title, 17.5f, INK, true);
-        t.setGravity(Gravity.CENTER);
+        nav.setMinimumHeight(dp(48));
+        LinearLayout titleWrap = new LinearLayout(this);
+        titleWrap.setOrientation(LinearLayout.HORIZONTAL);
+        titleWrap.setGravity(Gravity.CENTER_VERTICAL);
+        titleWrap.setMinimumHeight(dp(48));
+        titleWrap.setPadding(dp(2), 0, dp(10), 0);
+        TextView t = tv(title, 20, INK, true);
         t.setPadding(0, 0, 0, 0);
         t.setMaxLines(1);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tLp.setMargins(dp(8), 0, dp(8), 0);
-        nav.addView(t, tLp);
-        nav.addView(navArrow("›", next));
+        titleWrap.addView(t);
+        if (titleClick != null) {
+            TextView caret = tv(" ▾", 12, TEAL_DEEP, true);
+            caret.setPadding(0, dp(2), 0, 0);
+            titleWrap.addView(caret);
+            titleWrap.setBackground(ripple(rounded(0, dp(12), 0), accentAlpha(0x14)));
+            feedback(titleWrap);
+            titleWrap.setContentDescription(title + "，点按跳转日期");
+            titleWrap.setOnClickListener(titleClick);
+        }
+        nav.addView(titleWrap, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (todayClick != null) {
+            TextView today = tv(todayLabel, 15, TEAL_DEEP, true);
+            today.setGravity(Gravity.CENTER);
+            today.setPadding(dp(10), 0, dp(10), 0);
+            today.setMinHeight(dp(48));
+            today.setBackground(ripple(rounded(0, dp(12), 0), accentAlpha(0x14)));
+            feedback(today);
+            today.setContentDescription(todayLabel);
+            today.setOnClickListener(todayClick);
+            nav.addView(today);
+        }
+        nav.addView(calArrow("‹", prevCd, prev));
+        nav.addView(calArrow("›", nextCd, next));
         return nav;
+    }
+
+    private View calArrow(String glyph, String cd,
+                          View.OnClickListener listener) {
+        TextView btn = tv(glyph, 24, MUTED, false);
+        btn.setGravity(Gravity.CENTER);
+        btn.setPadding(0, 0, 0, dp(3));
+        btn.setBackground(ripple(rounded(0, dp(24), 0), accentAlpha(0x1A)));
+        btn.setContentDescription(cd);
+        feedback(btn);
+        btn.setOnClickListener(listener);
+        btn.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(48)));
+        return btn;
     }
 
     private String monthDayLabel(long dayStart) {
@@ -6588,37 +6652,45 @@ public class MainActivity extends Activity {
         content.addView(calViewSegment());
 
         SwipeLayout card = new SwipeLayout();
-        card.setPadding(dp(14), dp(8), dp(14), dp(6));
+        card.setPadding(dp(14), dp(4), dp(14), dp(6));
         card.setBackground(rounded(CARD, dp(16), LINE));
         card.setElevation(0);
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cardLp.setMargins(0, 0, 0, dp(12));
         card.setLayoutParams(cardLp);
-        card.addView(calNavRow(monthDayLabel(weekStart) + " – "
+        boolean thisWeek = weekStart == Store.weekStartOf(startToday, weekStartSetting);
+        card.addView(calTopBar(monthDayLabel(weekStart) + " – "
                         + monthDayLabel(weekEnd - 24L * 3600 * 1000),
+                "上一周", "下一周",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { shiftCalWeek(-1); }
                 },
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { shiftCalWeek(1); }
+                },
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        showDateSheet("跳转日期", selectedDay, new DatePickCallback() {
+                            @Override public void onDate(long dayStartMillis) {
+                                selectedDay = dayStartMillis;
+                                displayedMonth = Store.cal(dayStartMillis);
+                                displayedMonth.set(Calendar.DAY_OF_MONTH, 1);
+                                render();
+                            }
+                        });
+                    }
+                },
+                thisWeek ? null : "本周",
+                thisWeek ? null : new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        monthAnimDir = weekStart > startToday ? -1 : 1;
+                        selectedDay = startToday;
+                        displayedMonth = Store.cal(startToday);
+                        displayedMonth.set(Calendar.DAY_OF_MONTH, 1);
+                        render();
+                    }
                 }));
-        if (weekStart != Store.weekStartOf(startToday, weekStartSetting)) {
-            LinearLayout quick = new LinearLayout(this);
-            quick.setOrientation(LinearLayout.HORIZONTAL);
-            quick.setGravity(Gravity.CENTER);
-            quick.setPadding(0, dp(2), 0, 0);
-            quick.addView(quickAction("回到本周", new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    monthAnimDir = weekStart > startToday ? -1 : 1;
-                    selectedDay = startToday;
-                    displayedMonth = Store.cal(startToday);
-                    displayedMonth.set(Calendar.DAY_OF_MONTH, 1);
-                    render();
-                }
-            }));
-            card.addView(quick);
-        }
         String[] namesMon = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
         String[] namesSun = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"};
         String[] names = weekStartSetting == 7 ? namesSun : namesMon;
@@ -6772,7 +6844,7 @@ public class MainActivity extends Activity {
         addRow.addView(addBtn);
         content.addView(addRow);
 
-        addRangeOutline(root, "本周", weekStart, weekEnd, now);
+        addRangeOutline(root, weekStart == Store.weekStartOf(startToday, weekStartSetting) ? "本周" : monthDayLabel(weekStart) + "起一周", weekStart, weekEnd, now);
     }
 
     private void shiftCalWeek(int dir) {
@@ -6851,36 +6923,34 @@ public class MainActivity extends Activity {
         content.addView(calViewSegment());
 
         SwipeLayout card = new SwipeLayout();
-        card.setPadding(dp(14), dp(8), dp(14), dp(12));
+        card.setPadding(dp(14), dp(4), dp(14), dp(12));
         card.setBackground(rounded(CARD, dp(16), LINE));
         card.setElevation(0);
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cardLp.setMargins(0, 0, 0, dp(12));
         card.setLayoutParams(cardLp);
-        card.addView(calNavRow(year + "年",
+        boolean thisYear = year == Store.cal(now).get(Calendar.YEAR);
+        card.addView(calTopBar(year + "年", "上一年", "下一年",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { shiftCalYear(-1); }
                 },
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { shiftCalYear(1); }
+                },
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showYearMonthPicker(); }
+                },
+                thisYear ? null : "今年",
+                thisYear ? null : new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        monthAnimDir = year > Store.cal(now).get(Calendar.YEAR) ? -1 : 1;
+                        displayedMonth = Calendar.getInstance();
+                        displayedMonth.set(Calendar.DAY_OF_MONTH, 1);
+                        selectedDay = Store.startOfDay(now);
+                        render();
+                    }
                 }));
-        if (year != Store.cal(now).get(Calendar.YEAR)) {
-            LinearLayout quick = new LinearLayout(this);
-            quick.setOrientation(LinearLayout.HORIZONTAL);
-            quick.setGravity(Gravity.CENTER);
-            quick.setPadding(0, dp(2), 0, 0);
-            quick.addView(quickAction("回到今年", new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    monthAnimDir = year > Store.cal(now).get(Calendar.YEAR) ? -1 : 1;
-                    displayedMonth = Calendar.getInstance();
-                    displayedMonth.set(Calendar.DAY_OF_MONTH, 1);
-                    selectedDay = Store.startOfDay(now);
-                    render();
-                }
-            }));
-            card.addView(quick);
-        }
         for (int r = 0; r < 4; r++) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -6978,7 +7048,7 @@ public class MainActivity extends Activity {
         yStart.set(Calendar.MILLISECOND, 0);
         Calendar yEnd = (Calendar) yStart.clone();
         yEnd.add(Calendar.YEAR, 1);
-        addRangeOutline(root, "本年", yStart.getTimeInMillis(),
+        addRangeOutline(root, year == Store.cal(now).get(Calendar.YEAR) ? "本年" : year + "年", yStart.getTimeInMillis(),
                 yEnd.getTimeInMillis(), now);
     }
 
@@ -7034,7 +7104,7 @@ public class MainActivity extends Activity {
         }
 
         SwipeLayout calCard = new SwipeLayout();
-        calCard.setPadding(dp(14), dp(10), dp(14), dp(10));
+        calCard.setPadding(dp(14), dp(4), dp(14), dp(10));
         calCard.setBackground(rounded(CARD, dp(16), LINE));
         calCard.setElevation(0);
         LinearLayout.LayoutParams calCardLp = new LinearLayout.LayoutParams(
@@ -7042,76 +7112,43 @@ public class MainActivity extends Activity {
         calCardLp.setMargins(0, 0, 0, dp(12));
         calCard.setLayoutParams(calCardLp);
 
-        // month header: ‹  2026年12月 ▾  ›   [今天]
-        LinearLayout nav = new LinearLayout(this);
-        nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setGravity(Gravity.CENTER_VERTICAL);
-        nav.addView(navArrow("‹", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                displayedMonth.add(Calendar.MONTH, -1);
-                monthAnimDir = -1;
-                render();
-            }
-        }));
-        LinearLayout monthTitleWrap = new LinearLayout(this);
-        monthTitleWrap.setOrientation(LinearLayout.HORIZONTAL);
-        monthTitleWrap.setGravity(Gravity.CENTER);
-        monthTitleWrap.setPadding(dp(10), dp(8), dp(10), dp(8));
-        monthTitleWrap.setMinimumHeight(dp(48));
-        monthTitleWrap.setBackground(ripple(rounded(SOFT2, dp(16), 0), accentAlpha(0x14)));
-        TextView monthTitle = tv(displayedMonth.get(Calendar.YEAR) + "年"
-                + (displayedMonth.get(Calendar.MONTH) + 1) + "月", 19, INK, true);
-        monthTitle.setPadding(0, 0, 0, 0);
-        monthTitleWrap.addView(monthTitle);
-        TextView caret = tv(" ▾", 14, TEAL_DEEP, true);
-        caret.setPadding(0, 0, 0, 0);
-        monthTitleWrap.addView(caret);
-        feedback(monthTitleWrap);
-        monthTitleWrap.setContentDescription("选择年月");
-        monthTitleWrap.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showYearMonthPicker(); }
-        });
-        LinearLayout.LayoutParams mtLp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        mtLp.setMargins(dp(8), 0, dp(8), 0);
-        nav.addView(monthTitleWrap, mtLp);
-        nav.addView(navArrow("›", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                displayedMonth.add(Calendar.MONTH, 1);
-                monthAnimDir = 1;
-                render();
-            }
-        }));
-        calCard.addView(nav);
-
-        // quick actions: 回到今天 / 跳转日期
-        LinearLayout quick = new LinearLayout(this);
-        quick.setOrientation(LinearLayout.HORIZONTAL);
-        quick.setGravity(Gravity.CENTER);
-        quick.setPadding(0, dp(4), 0, 0);
-        quick.addView(quickAction("回到今天", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                displayedMonth = Calendar.getInstance();
-                displayedMonth.set(Calendar.DAY_OF_MONTH, 1);
-                selectedDay = Store.startOfDay(System.currentTimeMillis());
-                render();
-            }
-        }));
-        View qGap = new View(this);
-        quick.addView(qGap, new LinearLayout.LayoutParams(dp(10), 1));
-        quick.addView(quickAction("跳转日期", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                showDateSheet("跳转日期", selectedDay, new DatePickCallback() {
-                    @Override public void onDate(long dayStartMillis) {
-                        selectedDay = dayStartMillis;
-                        displayedMonth = Store.cal(dayStartMillis);
-                        displayedMonth.set(Calendar.DAY_OF_MONTH, 1);
+        // month header (v4.4): one line — title (tap = pick/jump),
+        // plain 今天 text when away, plain ‹ › glyphs. No grey pills.
+        boolean thisMonth = displayedMonth.get(Calendar.YEAR)
+                        == Store.cal(now).get(Calendar.YEAR)
+                && displayedMonth.get(Calendar.MONTH)
+                        == Store.cal(now).get(Calendar.MONTH);
+        calCard.addView(calTopBar(displayedMonth.get(Calendar.YEAR) + "年"
+                        + (displayedMonth.get(Calendar.MONTH) + 1) + "月",
+                "上个月", "下个月",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        displayedMonth.add(Calendar.MONTH, -1);
+                        selectedDay = Store.startOfDay(displayedMonth.getTimeInMillis());
+                        monthAnimDir = -1;
                         render();
                     }
-                });
-            }
-        }));
-        calCard.addView(quick);
+                },
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        displayedMonth.add(Calendar.MONTH, 1);
+                        selectedDay = Store.startOfDay(displayedMonth.getTimeInMillis());
+                        monthAnimDir = 1;
+                        render();
+                    }
+                },
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showYearMonthPicker(); }
+                },
+                thisMonth ? null : "今天",
+                thisMonth ? null : new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        displayedMonth = Calendar.getInstance();
+                        displayedMonth.set(Calendar.DAY_OF_MONTH, 1);
+                        selectedDay = Store.startOfDay(System.currentTimeMillis());
+                        render();
+                    }
+                }));
 
         // week header
         LinearLayout weekHeader = new LinearLayout(this);
@@ -7130,8 +7167,10 @@ public class MainActivity extends Activity {
         }
         calCard.addView(weekHeader);
 
-        // 6x7 grid incl. adjacent-month days (muted, tappable)
-        for (int r = 0; r < 6; r++) {
+        // grid incl. adjacent-month days; only as many weeks as the month needs
+        int daysInMonth = firstOfMonth.getActualMaximum(Calendar.DAY_OF_MONTH);
+        int gridRows = (offset + daysInMonth + 6) / 7;
+        for (int r = 0; r < gridRows; r++) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             for (int c = 0; c < 7; c++) {
@@ -7247,6 +7286,7 @@ public class MainActivity extends Activity {
         calCard.onSwipeLeft = new Runnable() {
             @Override public void run() {
                 displayedMonth.add(Calendar.MONTH, 1);
+                selectedDay = Store.startOfDay(displayedMonth.getTimeInMillis());
                 monthAnimDir = 1;
                 render();
             }
@@ -7254,6 +7294,7 @@ public class MainActivity extends Activity {
         calCard.onSwipeRight = new Runnable() {
             @Override public void run() {
                 displayedMonth.add(Calendar.MONTH, -1);
+                selectedDay = Store.startOfDay(displayedMonth.getTimeInMillis());
                 monthAnimDir = -1;
                 render();
             }
@@ -7272,7 +7313,7 @@ public class MainActivity extends Activity {
         outlineStart.set(Calendar.MILLISECOND, 0);
         Calendar outlineEnd = (Calendar) outlineStart.clone();
         outlineEnd.add(Calendar.MONTH, 1);
-        addRangeOutline(root, "本月", outlineStart.getTimeInMillis(),
+        addRangeOutline(root, thisMonth ? "本月" : displayedMonth.get(Calendar.YEAR) + "年" + (displayedMonth.get(Calendar.MONTH) + 1) + "月", outlineStart.getTimeInMillis(),
                 outlineEnd.getTimeInMillis(), now);
 
         // selected day detail + add for this day
@@ -7390,86 +7431,7 @@ public class MainActivity extends Activity {
                     "这一天没有规划", "添加规划"));
         }
 
-        // compact statistics (secondary)
-        content.addView(sectionTitle("统计"));
-        int total = 0;
-        int skippedTotal = 0;
-        int last7 = 0, last30 = 0, thisMonth = 0;
-        Map<String, Integer> byCategory = new HashMap<>();
-        Set<Long> completedDays = new HashSet<>();
-        Calendar monthStart = (Calendar) displayedMonth.clone();
-        Calendar monthEnd = (Calendar) displayedMonth.clone();
-        monthEnd.add(Calendar.MONTH, 1);
-        for (int i = 0; i < history.length(); i++) {
-            JSONObject h = history.optJSONObject(i);
-            if (h == null) continue;
-            if (Store.ST_SKIPPED.equals(Store.historyStatus(h))) {
-                skippedTotal++;
-                continue;
-            }
-            total++;
-            long doneAt = h.optLong("completedAt");
-            if (doneAt >= now - 7L * 24 * 3600 * 1000) last7++;
-            if (doneAt >= now - 30L * 24 * 3600 * 1000) last30++;
-            if (doneAt >= monthStart.getTimeInMillis()
-                    && doneAt < monthEnd.getTimeInMillis()) thisMonth++;
-            String cat = h.optString("category", "其他");
-            Integer c = byCategory.get(cat);
-            byCategory.put(cat, c == null ? 1 : c + 1);
-            completedDays.add(Store.startOfDay(doneAt));
-        }
-        int overdueCount = 0;
-        for (JSONObject plan : Store.sortedPlans(root)) {
-            if (!Store.isSkippedState(plan) && plan.optLong("due") < now) overdueCount++;
-        }
-        int rateDenom = total + skippedTotal + overdueCount;
-        String rate = rateDenom == 0 ? "—" : Math.round(100f * total / rateDenom) + "%";
-        int streak = 0;
-        long dayCursor = Store.startOfDay(now);
-        if (!completedDays.contains(dayCursor)) dayCursor -= 24L * 3600 * 1000;
-        while (completedDays.contains(dayCursor)) {
-            streak++;
-            dayCursor -= 24L * 3600 * 1000;
-        }
-        LinearLayout stats = new LinearLayout(this);
-        stats.setOrientation(LinearLayout.HORIZONTAL);
-        stats.addView(statCard(String.valueOf(total), "累计完成"));
-        stats.addView(statCard(String.valueOf(thisMonth), "本月完成"));
-        stats.addView(statCard(streak + " 天", "连续坚持"));
-        content.addView(stats);
-        LinearLayout rateCard = cardLayout();
-        LinearLayout rateRow = new LinearLayout(this);
-        rateRow.setOrientation(LinearLayout.HORIZONTAL);
-        rateRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout rateTexts = new LinearLayout(this);
-        rateTexts.setOrientation(LinearLayout.VERTICAL);
-        TextView rateTitle = tv("完成率约 " + rate, 16, INK, true);
-        rateTitle.setPadding(0, 0, 0, 0);
-        rateTexts.addView(rateTitle);
-        TextView rateSub = tv("近 7 天 " + last7 + " 次 · 近 30 天 " + last30 + " 次"
-                + (skippedTotal > 0 ? " · 已跳过累计 " + skippedTotal + " 次" : ""),
-                12.5f, MUTED, false);
-        rateSub.setPadding(0, dp(2), 0, 0);
-        rateTexts.addView(rateSub);
-        rateRow.addView(rateTexts, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (!byCategory.isEmpty()) {
-            StringBuilder sb = new StringBuilder();
-            boolean first = true;
-            for (Map.Entry<String, Integer> e : byCategory.entrySet()) {
-                if (!first) sb.append("\n");
-                first = false;
-                sb.append(e.getKey()).append("  ").append(e.getValue());
-            }
-            TextView catView = tv(sb.toString(), 12.5f, MUTED, false);
-            catView.setGravity(Gravity.END);
-            catView.setPadding(0, 0, 0, 0);
-            rateRow.addView(catView);
-        }
-        rateCard.addView(rateRow);
-        content.addView(rateCard);
-
-        content.addView(sectionTitle("最近记录（点按可改状态）"));
+        content.addView(sectionTitle("最近记录"));
         if (history.length() == 0) {
             content.addView(emptyCard(R.drawable.ic_check,
                     "还没有完成记录", ""));
@@ -7483,22 +7445,25 @@ public class MainActivity extends Activity {
         }
     }
 
-    private View quickAction(String label, View.OnClickListener listener) {
-        TextView t = tv(label, 13.5f, TEAL_DEEP, true);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(18), dp(9), dp(18), dp(9));
-        t.setMinHeight(dp(48));
-        t.setBackground(ripple(rounded(SOFT2, dp(24), 0), accentAlpha(0x14)));
-        feedback(t);
-        t.setOnClickListener(listener);
-        return t;
-    }
-
     /** Fast year/month picker: paged year grid (12/page) + month grid. */
     private void showYearMonthPicker() {
         final Dialog dialog = bottomSheet();
         LinearLayout sheet = sheetLayout(dialog);
         sheet.addView(sheetTitle("选择年月"));
+        sheet.addView(sheetRow(R.drawable.ic_calendar, "跳转到具体日期", INK,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        dialog.dismiss();
+                        showDateSheet("跳转日期", selectedDay, new DatePickCallback() {
+                            @Override public void onDate(long dayStartMillis) {
+                                selectedDay = dayStartMillis;
+                                displayedMonth = Store.cal(dayStartMillis);
+                                displayedMonth.set(Calendar.DAY_OF_MONTH, 1);
+                                render();
+                            }
+                        });
+                    }
+                }));
         TextView sub = tv("选好年份，再点月份跳转", 12.5f, MUTED, false);
         sub.setPadding(dp(4), 0, dp(4), dp(6));
         sheet.addView(sub);
@@ -7642,10 +7607,10 @@ public class MainActivity extends Activity {
 
     private View navArrow(String glyph, View.OnClickListener listener) {
         FrameLayout btn = new FrameLayout(this);
-        btn.setBackground(ripple(rounded(SOFT2, dp(24), 0), accentAlpha(0x1A)));
+        btn.setBackground(ripple(rounded(0, dp(24), 0), accentAlpha(0x1A)));
         btn.setContentDescription(glyph.contains("›") || glyph.contains("\u203a")
                 ? "下一页" : "上一页");
-        TextView t = tv(glyph, 20, TEAL_DEEP, true);
+        TextView t = tv(glyph, 24, MUTED, false);
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, 0, 0, dp(2));
         btn.addView(t, new FrameLayout.LayoutParams(
@@ -8184,7 +8149,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 4.3", new View.OnClickListener() {
+                "版本 4.4", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -8194,7 +8159,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v4.3", new View.OnClickListener() {
+                "v4.4", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -8202,7 +8167,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v4.3 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v4.4 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -9149,6 +9114,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v4.4", "规划模块重构：日历顶栏一行式，点标题跳转日期；桌面小组件 2×1 到 4×4 六种尺寸，内容随大小变化；诗词文学用内置宋体。"},
                 {"v4.3", "同步失败会自动间隔重试，有冲突时暂停自动同步；导入前先确认并保存快照，可恢复；修复导入丢收藏等问题；默认浅色主题；完成率只算已到期的，未来单列；文案精简。"},
                 {"v4.2", "今日时间轴常驻显示；日期条连续滑动选日期；日历周/月/年紧凑一屏。"},
                 {"v4.1", "日历新增周/月/年三视图，每种视图下方有完成统计；今日日期条可滑动切周。"},
@@ -9204,7 +9170,7 @@ public class MainActivity extends Activity {
                 "底部五 Tab：今日、规划、专注、记录、全部。所有功能在「全部」里，也可搜索。",
                 "数据只存手机本地。设置里可导出备份、导入恢复；导入前会自动保存快照。",
                 "设置「数据同步」可开启 GitHub 私有仓库同步（默认关）。同步文件是明文，请确保仓库私有。",
-                "规划可同步到系统日历，也可分享到钉钉、微信。桌面长按可添加小组件。",
+                "规划可同步到系统日历，也可分享到钉钉、微信。桌面长按可添加小组件，2×1 到 4×4 都有，可拖动调整大小。",
         };
         for (String line : lines) {
             LinearLayout row = new LinearLayout(this);
@@ -12422,6 +12388,22 @@ public class MainActivity extends Activity {
             return new RippleDrawable(ColorStateList.valueOf(rippleColor), null, mask);
         }
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, null);
+    }
+
+    private static Typeface serifRegular, serifBold;
+    /** Bundled Noto Serif CJK SC subset (OFL) for poetry/literature. */
+    private void applySerif(TextView t, boolean bold) {
+        try {
+            if (bold) {
+                if (serifBold == null)
+                    serifBold = getResources().getFont(R.font.qingyou_serif_bold);
+                t.setTypeface(serifBold);
+            } else {
+                if (serifRegular == null)
+                    serifRegular = getResources().getFont(R.font.qingyou_serif);
+                t.setTypeface(serifRegular);
+            }
+        } catch (Exception ignored) {}
     }
 
     private TextView sectionTitle(String text) {

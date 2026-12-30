@@ -4,20 +4,34 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="16dp"
+    android:padding="14dp"
     android:background="@drawable/widget_bg">
-    <TextView
-        android:layout_width="wrap_content"
+    <LinearLayout
+        android:id="@+id/widget_header"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="青悠记 · 下一条"
-        android:textColor="#CDEEEA"
-        android:textSize="12sp"
-        android:textStyle="bold" />
+        android:orientation="horizontal">
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="青悠记"
+            android:textColor="#CDEEEA"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+        <TextView
+            android:id="@+id/widget_date"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text=""
+            android:textColor="#DFF5F2"
+            android:textSize="12sp" />
+    </LinearLayout>
     <TextView
         android:id="@+id/widget_next"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="4dp"
         android:text="暂无规划"
         android:textColor="#FFFFFF"
         android:textSize="16sp"
@@ -28,8 +42,38 @@
         android:id="@+id/widget_sub"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="2dp"
         android:text=""
         android:textColor="#DFF5F2"
-        android:textSize="12sp" />
+        android:textSize="12sp"
+        android:maxLines="1"
+        android:ellipsize="end" />
+    <View
+        android:id="@+id/widget_divider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="6dp"
+        android:background="#55FFFFFF" />
+    <LinearLayout
+        android:id="@+id/widget_list"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+        <TextView android:id="@+id/widget_item1" style="@style/WidgetItem" />
+        <TextView android:id="@+id/widget_item2" style="@style/WidgetItem" />
+        <TextView android:id="@+id/widget_item3" style="@style/WidgetItem" />
+        <TextView android:id="@+id/widget_item4" style="@style/WidgetItem" />
+        <TextView android:id="@+id/widget_item5" style="@style/WidgetItem" />
+    </LinearLayout>
+    <TextView
+        android:id="@+id/widget_footer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text=""
+        android:textColor="#CDEEEA"
+        android:textSize="12sp"
+        android:maxLines="1"
+        android:ellipsize="end" />
 </LinearLayout>
