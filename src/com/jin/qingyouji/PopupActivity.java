@@ -39,6 +39,9 @@ public class PopupActivity extends Activity {
      *  handled guards against double-taps firing two states. */
     private boolean handled = false;
     private long shownAt = 0;
+    private View popupCard;
+    private int queueCount = 1;
+    private String curTitle = "提醒", curBody = "";
 
     /** If a popup is already open, refresh its queue badge. */
     public static boolean refreshQueueBadge() {
@@ -53,6 +56,7 @@ public class PopupActivity extends Activity {
     private void updateQueueBadge() {
         if (queueBadge == null) return;
         int n = Store.reminderQueue(Store.load(this)).length();
+        queueCount = Math.max(1, n);
         queueBadge.setText(n > 1 ? "后面还有 " + (n - 1) + " 条提醒，处理完这条就轮到它" : "");
         queueBadge.setVisibility(n > 1 ? View.VISIBLE : View.GONE);
     }
@@ -79,36 +83,95 @@ public class PopupActivity extends Activity {
     private void hideForNow(final String toastText) {
         if (!claim()) return;
         final String t = type, i = id;
-        getWindow().getDecorView().post(new Runnable() {
+        final String title = curTitle, body = curBody;
+        final int brief = "test".equals(t) ? 1 : 5;
+        final long until = System.currentTimeMillis() + brief * 60000L;
+        // v5.0: shrink toward the bottom-left corner (transform/opacity
+        // only, hardware layer, 180ms) — the reminder tucks into the
+        // corner dock chip in the app instead of vanishing. All
+        // load/save/alarm work runs off the UI thread; the old path
+        // did it inline and read as 卡顿.
+        final View card = popupCard;
+        Runnable finishHide = new Runnable() {
             @Override public void run() {
+                final boolean single = queueCount <= 1;
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            JSONObject root = Store.load(PopupActivity.this);
+                            Store.removeQueuedReminder(root, t, i);
+                            Store.setDockedReminder(root, t, i, title, body, until);
+                            Store.save(PopupActivity.this, root);
+                            if ("test".equals(t)) Scheduler.snoozeTest(PopupActivity.this);
+                            else if ("timer".equals(t))
+                                Scheduler.snoozeTimer(PopupActivity.this, i, brief);
+                            else Scheduler.snoozePlan(PopupActivity.this, i, brief);
+                        } catch (Exception ignored) {}
+                        if (!single) runOnUiThread(new Runnable() {
+                            @Override public void run() { advanceQueue(); }
+                        });
+                    }
+                }).start();
                 try {
-                    int brief = "test".equals(t) ? 1 : 5;
-                    if ("test".equals(t)) Scheduler.snoozeTest(PopupActivity.this);
-                    else if ("timer".equals(t)) Scheduler.snoozeTimer(PopupActivity.this, i, brief);
-                    else Scheduler.snoozePlan(PopupActivity.this, i, brief);
                     Toast.makeText(PopupActivity.this, toastText,
                             Toast.LENGTH_SHORT).show();
-                } catch (Exception ignored) {
-                }
-                advanceQueue();
+                } catch (Exception ignored) {}
+                if (single) { overridePendingTransition(0, 0); finish(); }
             }
-        });
+        };
+        if (card == null || reduceMotion()) {
+            finishHide.run();
+        } else {
+            card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            card.animate().cancel();
+            card.animate().translationX(-dp(140)).translationY(dp(220))
+                    .scaleX(0.45f).scaleY(0.45f).alpha(0f)
+                    .setDuration(180)
+                    .setInterpolator(new android.view.animation
+                            .PathInterpolator(0.32f, 0.72f, 0f, 1f))
+                    .withEndAction(finishHide).start();
+        }
     }
 
     /** Same deferral for do/snooze/skip buttons. */
     private void actAndAdvance(final Runnable action, final String toastText) {
         if (!claim()) return;
-        getWindow().getDecorView().post(new Runnable() {
+        final View card = popupCard;
+        Runnable go = new Runnable() {
             @Override public void run() {
+                final boolean single = queueCount <= 1;
+                final String t = type, i = id;
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            JSONObject root = Store.load(PopupActivity.this);
+                            Store.removeQueuedReminder(root, t, i);
+                            Store.clearDockedReminder(root);
+                            Store.save(PopupActivity.this, root);
+                        } catch (Exception ignored) {}
+                        try { action.run(); } catch (Exception ignored) {}
+                        if (!single) runOnUiThread(new Runnable() {
+                            @Override public void run() { advanceQueue(); }
+                        });
+                    }
+                }).start();
                 try {
-                    action.run();
                     Toast.makeText(PopupActivity.this, toastText,
                             Toast.LENGTH_SHORT).show();
-                } catch (Exception ignored) {
-                }
-                advanceQueue();
+                } catch (Exception ignored) {}
+                if (single) { overridePendingTransition(0, 0); finish(); }
             }
-        });
+        };
+        if (card == null || reduceMotion()) {
+            go.run();
+        } else {
+            card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            card.animate().cancel();
+            card.animate().translationY(dp(60)).alpha(0f).setDuration(160)
+                    .setInterpolator(new android.view.animation
+                            .PathInterpolator(0.32f, 0.72f, 0f, 1f))
+                    .withEndAction(go).start();
+        }
     }
 
     private void advanceQueue() {
@@ -117,9 +180,10 @@ public class PopupActivity extends Activity {
             JSONObject root = Store.load(this);
             Store.removeQueuedReminder(root, type, id);
             Store.pruneReminderQueue(root, System.currentTimeMillis());
+            JSONObject next = Store.peekReminder(root);
             Store.save(this, root);
-            JSONObject next = Store.peekReminder(Store.load(this));
             if (next == null) {
+                overridePendingTransition(0, 0);
                 finish();
             } else {
                 type = next.optString("type", "plan");
@@ -216,7 +280,10 @@ public class PopupActivity extends Activity {
         backdrop.setBackground(backdropBg);
         backdrop.setPadding(dp(24), dp(24), dp(24), dp(24));
 
+        curTitle = title;
+        curBody = detail;
         LinearLayout card = new LinearLayout(this);
+        popupCard = card;
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setPadding(dp(26), dp(30), dp(26), dp(24));
@@ -249,6 +316,7 @@ public class PopupActivity extends Activity {
             @Override public boolean onTouch(View v, MotionEvent ev) {
                 if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
                     downY = ev.getRawY();
+                    v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                     return true;
                 }
                 if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
@@ -264,7 +332,12 @@ public class PopupActivity extends Activity {
                         hideForNow("先隐去，5 分钟后再提醒你");
                     } else {
                         v.animate().translationY(0).alpha(1f)
-                                .setDuration(reduceMotion() ? 0 : 220).start();
+                                .setDuration(reduceMotion() ? 0 : 160)
+                            .withEndAction(new Runnable() {
+                                @Override public void run() {
+                                    v.setLayerType(View.LAYER_TYPE_NONE, null);
+                                }
+                            }).start();
                     }
                     return true;
                 }
@@ -398,7 +471,7 @@ public class PopupActivity extends Activity {
         }));
 
         TextView hint = new TextView(this);
-        hint.setText("点外面或下滑卡片也能先隐去，5 分钟后再提醒");
+        hint.setText("点外面或下滑卡片，收起到角落，5 分钟后再提醒");
         hint.setTextSize(12.5f);
         hint.setTextColor(dark ? 0xFF9DB3AF : 0xFF7A8B86);
         hint.setGravity(Gravity.CENTER);
@@ -412,11 +485,17 @@ public class PopupActivity extends Activity {
         setContentView(rootLayout);
         boolean reduceMotion = reduceMotion();
         card.setAlpha(0f);
-        card.setScaleX(0.92f);
-        card.setScaleY(0.92f);
-        card.setTranslationY(dp(24));
+        card.setScaleX(0.95f);
+        card.setScaleY(0.95f);
+        card.setTranslationY(dp(18));
+        card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0)
-                .setDuration(reduceMotion ? 0 : 320)
+                .setDuration(reduceMotion ? 0 : 220)
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        card.setLayerType(View.LAYER_TYPE_NONE, null);
+                    }
+                })
                 .setInterpolator(new android.view.animation.PathInterpolator(
                         0.32f, 0.72f, 0f, 1f))
                 .start();

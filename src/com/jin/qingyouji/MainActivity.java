@@ -156,7 +156,17 @@ public class MainActivity extends Activity {
     private FrameLayout shell;
     private View reminderBanner;
     private String bannerType, bannerId;
+    private String bannerTitle = "", bannerBody = "";
     private boolean bannerHandling = false; // v4.9 double-hide guard
+    // v5.0 corner dock: a hidden reminder tucks into a small chip at
+    // the bottom-left corner (FAB owns bottom-right); tap to expand.
+    private View reminderDock;
+    private String dockType, dockId, dockTitle = "", dockBody = "";
+    private long dockUntil = 0;
+    /** Reminder persistence (load/save/alarm) runs here, never on the
+     *  UI thread during the hide animation — that was the 卡顿. */
+    private final java.util.concurrent.ExecutorService reminderIo =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
     private boolean resumed = false;
     private static MainActivity instance;
     private boolean syncing = false;
@@ -389,10 +399,7 @@ public class MainActivity extends Activity {
         if (a == null || !a.resumed) return false;
         a.mainHandler.post(new Runnable() {
             @Override public void run() {
-                if (a.resumed) {
-                    a.showReminderBanner();
-                    a.render();
-                }
+                if (a.resumed) a.showReminderBanner(); // overlay only; no page rebuild
             }
         });
         return true;
@@ -470,6 +477,7 @@ public class MainActivity extends Activity {
         }
         render();
         showReminderBanner();
+        restoreReminderDock();
     }
 
     private void requestNotificationPermissionIfNeeded() {
@@ -999,43 +1007,12 @@ public class MainActivity extends Activity {
             countCol.addView(remainTv);
             midRow.addView(countCol, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            if (focus.size() > 1) {
-                LinearLayout nextCol = new LinearLayout(this);
-                nextCol.setOrientation(LinearLayout.VERTICAL);
-                nextCol.setBackground(glassBg(dp(16)));
-                nextCol.setPadding(dp(12), dp(4), dp(12), dp(4));
-                for (int i = 1; i < Math.min(3, focus.size()); i++) {
-                    final JSONObject nx = focus.get(i);
-                    LinearLayout nxRow = new LinearLayout(this);
-                    nxRow.setOrientation(LinearLayout.VERTICAL);
-                    nxRow.setMinimumHeight(dp(48));
-                    nxRow.setGravity(Gravity.CENTER_VERTICAL);
-                    feedback(nxRow);
-                    nxRow.setContentDescription(nx.optString("title") + "，查看规划详情");
-                    nxRow.setOnClickListener(new View.OnClickListener() {
-                        @Override public void onClick(View v) { showPlanActions(nx); }
-                    });
-                    String nxDay = Store.sameDay(nx.optLong("due"), now) ? ""
-                            : Store.sameDay(nx.optLong("due"), now + 24L * 3600 * 1000)
-                            ? "明天 " : Store.fmtDate(nx.optLong("due")) + " ";
-                    TextView nxTime = tv(nxDay + Store.fmtTime(nx.optLong("due")),
-                            13, heroInk, true);
-                    nxTime.setPadding(0, 0, 0, 0);
-                    nxTime.setMaxLines(1);
-                    nxRow.addView(nxTime);
-                    TextView nxTitle = tv(nx.optString("title"), 12.5f, heroSub, false);
-                    nxTitle.setPadding(0, 0, 0, 0);
-                    nxTitle.setMaxLines(1);
-                    nxTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                    nxRow.addView(nxTitle);
-                    nextCol.addView(nxRow);
-                }
-                LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(
-                        dp(112), ViewGroup.LayoutParams.WRAP_CONTENT);
-                nextLp.setMargins(dp(12), 0, 0, 0);
-                midRow.addView(nextCol, nextLp);
-            }
             hero.addView(midRow);
+            // v5.0: framed multi-plan box — hero is not one plan only;
+            // the next ones sit in their own outlined box, each row
+            // recognizable (time + title + category) and tappable.
+            View nextBox = heroNextBox(focus, 1, todayPending.size() + upcoming.size() - 1, now, heroInk, heroSub);
+            if (nextBox != null) hero.addView(nextBox);
             feedback(heroWrap);
             heroWrap.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { showPlanActions(cur); }
@@ -1086,43 +1063,9 @@ public class MainActivity extends Activity {
             countCol.addView(bigTv);
             midRow.addView(countCol, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            if (!upcoming.isEmpty()) {
-                LinearLayout nextCol = new LinearLayout(this);
-                nextCol.setOrientation(LinearLayout.VERTICAL);
-                nextCol.setBackground(glassBg(dp(16)));
-                nextCol.setPadding(dp(12), dp(4), dp(12), dp(4));
-                for (int i = 0; i < Math.min(2, upcoming.size()); i++) {
-                    final JSONObject nx = upcoming.get(i);
-                    LinearLayout nxRow = new LinearLayout(this);
-                    nxRow.setOrientation(LinearLayout.VERTICAL);
-                    nxRow.setMinimumHeight(dp(48));
-                    nxRow.setGravity(Gravity.CENTER_VERTICAL);
-                    feedback(nxRow);
-                    nxRow.setContentDescription(nx.optString("title") + "，查看规划详情");
-                    nxRow.setOnClickListener(new View.OnClickListener() {
-                        @Override public void onClick(View v) { showPlanActions(nx); }
-                    });
-                    String nxDay = Store.sameDay(nx.optLong("due"),
-                            now + 24L * 3600 * 1000)
-                            ? "明天 " : Store.fmtDate(nx.optLong("due")) + " ";
-                    TextView nxTime = tv(nxDay + Store.fmtTime(nx.optLong("due")),
-                            13, heroInk, true);
-                    nxTime.setPadding(0, 0, 0, 0);
-                    nxTime.setMaxLines(1);
-                    nxRow.addView(nxTime);
-                    TextView nxTitle = tv(nx.optString("title"), 12.5f, heroSub, false);
-                    nxTitle.setPadding(0, 0, 0, 0);
-                    nxTitle.setMaxLines(1);
-                    nxTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                    nxRow.addView(nxTitle);
-                    nextCol.addView(nxRow);
-                }
-                LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(
-                        dp(112), ViewGroup.LayoutParams.WRAP_CONTENT);
-                nextLp.setMargins(dp(12), 0, 0, 0);
-                midRow.addView(nextCol, nextLp);
-            }
             hero.addView(midRow);
+            View nextBox = heroNextBox(upcoming, 0, upcoming.size(), now, heroInk, heroSub);
+            if (nextBox != null) hero.addView(nextBox);
             feedback(heroWrap);
             heroWrap.setContentDescription("新建规划");
             heroWrap.setOnClickListener(new View.OnClickListener() {
@@ -1370,36 +1313,185 @@ public class MainActivity extends Activity {
         bannerType = null; bannerId = null;
     }
 
-    /** Hide-for-now state for the foreground banner (X / swipe / back). */
+    /** v5.0 smooth hide: animate ONLY transform/opacity on a hardware
+     *  layer toward the bottom-left corner (180ms), persistence on a
+     *  background thread, and NO render() — the old path did several
+     *  load/save cycles plus a full-page rebuild on the UI thread,
+     *  which is exactly the 卡顿 the user felt. The reminder then
+     *  lives in the corner dock chip; tap it to expand back. */
     private boolean hideBannerForNow() {
         if (reminderBanner == null || bannerType == null || bannerHandling)
             return false;
         bannerHandling = true;
+        final View card = reminderBanner;
         final String type = bannerType, id = bannerId;
-        // v4.9 crash fix: removing the banner + render() synchronously
-        // inside touch/back dispatch mutates the hierarchy mid-dispatch
-        // (reported 隐去闪退). Post to next frame; never throw out.
-        shell.post(new Runnable() {
+        final String title = bannerTitle, body = bannerBody;
+        final int brief = "test".equals(type) ? 1 : 5;
+        final long until = System.currentTimeMillis() + brief * 60000L;
+        // claim the banner immediately so back/taps can't re-enter,
+        // but keep the view around for the exit animation
+        reminderBanner = null;
+        bannerType = null; bannerId = null;
+        card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        card.animate().cancel();
+        card.animate()
+                .translationX(-dp(120)).translationY(dp(160))
+                .scaleX(0.55f).scaleY(0.55f).alpha(0f)
+                .setDuration(dur(180)).setInterpolator(appleEase())
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        if (shell != null) shell.removeView(card);
+                        bannerHandling = false;
+                        showReminderDock(type, id, title, body, until);
+                        // next queued banner shows from the IO task below,
+                        // after dequeue — never re-show the hidden one
+                    }
+                }).start();
+        // persistence off the UI thread, serialized with expand taps
+        reminderIo.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    dequeueEntry(type, id);
-                    int brief = "test".equals(type) ? 1 : 5;
+                    JSONObject root = Store.load(MainActivity.this);
+                    Store.removeQueuedReminder(root, type, id);
+                    Store.setDockedReminder(root, type, id, title, body, until);
+                    Store.save(MainActivity.this, root);
                     if ("test".equals(type)) Scheduler.snoozeTest(MainActivity.this);
                     else if ("timer".equals(type))
                         Scheduler.snoozeTimer(MainActivity.this, id, brief);
                     else Scheduler.snoozePlan(MainActivity.this, id, brief);
-                    toast("先隐去，" + brief + " 分钟后再提醒你");
-                    hideReminderBanner();
-                    render();
-                    showReminderBanner();
-                } catch (Exception ignored) {
-                    hideReminderBanner();
-                } finally {
-                    bannerHandling = false;
-                }
+                } catch (Exception ignored) {}
+                mainHandler.post(new Runnable() {
+                    @Override public void run() { showReminderBanner(); }
+                });
             }
         });
+        toast("已收起，" + brief + " 分钟后再提醒你");
         return true;
+    }
+
+    /** Corner dock chip (bottom-left, above the tab bar): bell +
+     *  title + when it will remind again. Tap expands the banner. */
+    private void showReminderDock(final String type, final String id,
+                                  final String title, final String body,
+                                  final long until) {
+        if (shell == null) return;
+        hideReminderDock();
+        dockType = type; dockId = id; dockTitle = title; dockBody = body;
+        dockUntil = until;
+        LinearLayout chip = new LinearLayout(this);
+        chip.setOrientation(LinearLayout.HORIZONTAL);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setPadding(dp(10), dp(8), dp(14), dp(8));
+        chip.setBackground(ripple(glassBg(dp(24)), accentAlpha(0x1A)));
+        chip.setElevation(dpf(8f));
+        chip.setMinimumHeight(dp(48));
+        TextView bell = symbolIcon("\ue7f5", TEAL_DEEP, 20); // notifications
+        chip.addView(bell, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(8), 0, 0, 0);
+        TextView t = tv(title == null || title.isEmpty() ? "提醒" : title,
+                13.5f, INK, true);
+        t.setMaxWidth(dp(180));
+        t.setMaxLines(1);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(t);
+        TextView sub = tv(Store.fmtTime(until) + " 再提醒 · 点开", 11.5f, MUTED, false);
+        sub.setMaxLines(1);
+        texts.addView(sub);
+        chip.addView(texts, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        chip.setContentDescription("已收起的提醒：" + title + "，点开查看");
+        feedback(chip);
+        chip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { expandReminderDock(); }
+        });
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.BOTTOM | Gravity.START;
+        lp.setMargins(isLandscape() ? dp(72) : dp(16), 0, dp(96), dp(96));
+        chip.setLayoutParams(lp);
+        reminderDock = chip;
+        shell.addView(chip);
+        chip.setAlpha(0f);
+        chip.setScaleX(0.8f);
+        chip.setScaleY(0.8f);
+        chip.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        chip.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(dur(200)).setInterpolator(appleEase())
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        chip.setLayerType(View.LAYER_TYPE_NONE, null);
+                    }
+                }).start();
+        // auto-clear when the re-reminder time arrives (alarm re-fires
+        // and showReminderBanner replaces the dock with the banner)
+        mainHandler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (reminderDock == chip
+                        && System.currentTimeMillis() >= dockUntil - 1000)
+                    hideReminderDock();
+            }
+        }, Math.max(1000, until - System.currentTimeMillis()));
+    }
+
+    private void hideReminderDock() {
+        if (reminderDock != null && shell != null) shell.removeView(reminderDock);
+        reminderDock = null;
+        dockType = null; dockId = null; dockUntil = 0;
+    }
+
+    /** Tap the corner chip: clear the brief snooze, re-queue at head
+     *  and expand back into the full banner. */
+    private void expandReminderDock() {
+        if (dockType == null) return;
+        final String type = dockType, id = dockId;
+        final String title = dockTitle, body = dockBody;
+        hideReminderDock();
+        reminderIo.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    JSONObject root = Store.load(MainActivity.this);
+                    Store.clearDockedReminder(root);
+                    if ("timer".equals(type)) {
+                        JSONObject tm = Store.findTimer(root, id);
+                        if (tm != null) tm.remove("snoozedUntil");
+                    } else if ("plan".equals(type)) {
+                        JSONObject p = Store.findPlan(root, id);
+                        if (p != null) p.remove("snoozedUntil");
+                    }
+                    Store.enqueueReminder(root, type, id, "dock", title, body,
+                            System.currentTimeMillis());
+                    Store.save(MainActivity.this, root);
+                    // expanding cancels the brief re-reminder alarm,
+                    // otherwise it would fire again in 5 minutes
+                    if ("timer".equals(type))
+                        Scheduler.cancelAlarm(MainActivity.this, type, id,
+                                "timer_snooze");
+                    else if ("plan".equals(type))
+                        Scheduler.cancelAlarm(MainActivity.this, type, id, "snooze");
+                } catch (Exception ignored) {}
+                mainHandler.post(new Runnable() {
+                    @Override public void run() { showReminderBanner(); }
+                });
+            }
+        });
+    }
+
+    /** On resume: restore the corner dock if a reminder was tucked
+     *  away (e.g. hidden from the lock-screen popup) and is still
+     *  waiting for its re-reminder time. */
+    private void restoreReminderDock() {
+        if (shell == null || reminderBanner != null || reminderDock != null)
+            return;
+        JSONObject root = Store.load(this);
+        JSONObject d = Store.dockedReminder(root, System.currentTimeMillis());
+        if (d == null) return;
+        showReminderDock(d.optString("type"), d.optString("id"),
+                d.optString("title", "提醒"), d.optString("body", ""),
+                d.optLong("until"));
     }
 
     /** Show the head of the reminder queue as a dismissible top banner.
@@ -1416,6 +1508,10 @@ public class MainActivity extends Activity {
         final String type = entry.optString("type");
         final String id = entry.optString("id");
         bannerType = type; bannerId = id;
+        bannerTitle = entry.optString("title", "提醒");
+        bannerBody = entry.optString("body", "");
+        // the tucked-away reminder is back on screen: dock goes away
+        if (type.equals(dockType) && id.equals(dockId)) hideReminderDock();
         final int queued = Store.reminderQueue(root).length();
         JSONObject settings = Store.settings(root);
         final int snoozeMin = "test".equals(type) ? 1
@@ -1479,14 +1575,7 @@ public class MainActivity extends Activity {
         actions.setOrientation(LinearLayout.VERTICAL);
         actions.setPadding(0, dp(10), dp(4), 0);
         actions.addView(bannerAction(lblDo, true, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                dequeueEntry(type, id);
-                if ("test".equals(type)) Scheduler.cancelTest(MainActivity.this);
-                else if ("timer".equals(type)) Scheduler.completeTimer(MainActivity.this, id);
-                else Scheduler.completePlan(MainActivity.this, id);
-                toast("已完成");
-                afterBannerAction();
-            }
+            @Override public void onClick(View v) { bannerAct("do", type, id, snoozeMin); }
         }));
         LinearLayout bannerSub = new LinearLayout(this);
         bannerSub.setOrientation(LinearLayout.HORIZONTAL);
@@ -1494,27 +1583,15 @@ public class MainActivity extends Activity {
         bannerSub.addView(bannerAction(lblSnooze + "·" + snoozeMin + "分", false,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        dequeueEntry(type, id);
-                        if ("test".equals(type)) Scheduler.snoozeTest(MainActivity.this);
-                        else if ("timer".equals(type)) Scheduler.snoozeTimer(MainActivity.this, id, snoozeMin);
-                        else Scheduler.snoozePlan(MainActivity.this, id, snoozeMin);
-                        toast(snoozeMin + " 分钟后再提醒你");
-                        afterBannerAction();
+                        bannerAct("snooze", type, id, snoozeMin);
                     }
                 }));
         bannerSub.addView(bannerAction(lblSkip, false, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                dequeueEntry(type, id);
-                if ("test".equals(type)) Scheduler.cancelTest(MainActivity.this);
-                else if ("timer".equals(type)) Scheduler.skipTimer(MainActivity.this, id);
-                else Scheduler.skipPlan(MainActivity.this, id);
-                toast("已跳过");
-                afterBannerAction();
-            }
+            @Override public void onClick(View v) { bannerAct("skip", type, id, snoozeMin); }
         }));
         actions.addView(bannerSub);
         card.addView(actions);
-        TextView bannerHint = tv("上滑或点 ✕ 先隐去，5 分钟后再提醒", 11.5f, FAINT, false);
+        TextView bannerHint = tv("上滑或点 ✕ 收起到左下角，5 分钟后再提醒", 11.5f, FAINT, false);
         bannerHint.setGravity(Gravity.CENTER);
         bannerHint.setPadding(0, dp(8), 0, 0);
         card.addView(bannerHint);
@@ -1525,6 +1602,7 @@ public class MainActivity extends Activity {
             @Override public boolean onTouch(View v, MotionEvent ev) {
                 if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
                     downY = ev.getRawY();
+                    v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                     return true;
                 }
                 if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
@@ -1541,7 +1619,12 @@ public class MainActivity extends Activity {
                         hideBannerForNow();
                     } else {
                         v.animate().translationY(0).alpha(1f)
-                                .setDuration(dur(220)).setInterpolator(appleEase()).start();
+                                .setDuration(dur(160)).setInterpolator(appleEase())
+                                .withEndAction(new Runnable() {
+                                    @Override public void run() {
+                                        v.setLayerType(View.LAYER_TYPE_NONE, null);
+                                    }
+                                }).start();
                     }
                     return true;
                 }
@@ -1559,9 +1642,14 @@ public class MainActivity extends Activity {
         shell.addView(card);
         card.setAlpha(0f);
         card.setTranslationY(-dp(26));
-        card.animate().alpha(1f).translationY(0).setDuration(dur(300))
+        card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        card.animate().alpha(1f).translationY(0).setDuration(dur(220))
                 .setInterpolator(appleEase())
-                .start();
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        card.setLayerType(View.LAYER_TYPE_NONE, null);
+                    }
+                }).start();
         if (Store.vibrateOn(settings)) {
             try {
                 android.os.Vibrator vib = (android.os.Vibrator)
@@ -1593,23 +1681,188 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    private void dequeueEntry(String type, String id) {
-        JSONObject root = Store.load(this);
-        Store.removeQueuedReminder(root, type, id);
-        Store.save(this, root);
-    }
-
-    private void afterBannerAction() {
-        // deferred: banner buttons also mutate hierarchy after click
-        shell.post(new Runnable() {
+    /** v5.0 banner do/snooze/skip: exit animation first (transform/
+     *  opacity only, 180ms), persistence on the reminder IO thread,
+     *  page render only when data actually changed (do/skip) and
+     *  only after the banner is gone — no UI-thread load/save/render
+     *  pile-up inside the tap, which read as 卡顿. */
+    private void bannerAct(final String kind, final String type,
+                           final String id, final int snoozeMin) {
+        if (reminderBanner == null || bannerHandling) return;
+        bannerHandling = true;
+        final View card = reminderBanner;
+        reminderBanner = null;
+        bannerType = null; bannerId = null;
+        card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        card.animate().cancel();
+        card.animate().translationY(-dp(60)).alpha(0f)
+                .setDuration(dur(180)).setInterpolator(appleEase())
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        if (shell != null) shell.removeView(card);
+                        bannerHandling = false;
+                    }
+                }).start();
+        toast("do".equals(kind) ? "已完成"
+                : "skip".equals(kind) ? "已跳过"
+                : snoozeMin + " 分钟后再提醒你");
+        reminderIo.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    hideReminderBanner();
-                    render();
-                    showReminderBanner(); // next queued reminder, if any
-                } catch (Exception ignored) { hideReminderBanner(); }
+                    JSONObject root = Store.load(MainActivity.this);
+                    Store.removeQueuedReminder(root, type, id);
+                    if (type.equals(dockType) && id.equals(dockId)) {
+                        Store.clearDockedReminder(root);
+                        mainHandler.post(new Runnable() {
+                            @Override public void run() { hideReminderDock(); }
+                        });
+                    }
+                    Store.save(MainActivity.this, root);
+                    if ("do".equals(kind)) {
+                        if ("test".equals(type)) Scheduler.cancelTest(MainActivity.this);
+                        else if ("timer".equals(type))
+                            Scheduler.completeTimer(MainActivity.this, id);
+                        else Scheduler.completePlan(MainActivity.this, id);
+                    } else if ("skip".equals(kind)) {
+                        if ("test".equals(type)) Scheduler.cancelTest(MainActivity.this);
+                        else if ("timer".equals(type))
+                            Scheduler.skipTimer(MainActivity.this, id);
+                        else Scheduler.skipPlan(MainActivity.this, id);
+                    } else {
+                        if ("test".equals(type)) Scheduler.snoozeTest(MainActivity.this);
+                        else if ("timer".equals(type))
+                            Scheduler.snoozeTimer(MainActivity.this, id, snoozeMin);
+                        else Scheduler.snoozePlan(MainActivity.this, id, snoozeMin);
+                    }
+                } catch (Exception ignored) {}
+                mainHandler.post(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            if (!"snooze".equals(kind)) render();
+                            showReminderBanner();
+                        } catch (Exception ignored) {}
+                    }
+                });
             }
         });
+    }
+
+    /** v5.0 hero multi-plan box: an outlined glass frame inside the
+     *  hero card listing the next plans (up to 3 rows), so the card
+     *  never reads as "only one plan" — the old 112dp side column
+     *  truncated titles into unrecognizable stubs. Row language
+     *  matches the checklist below: circle = complete, body = detail. */
+    private View heroNextBox(List<JSONObject> items, int from, int totalCount,
+                             long now, int heroInk, int heroSub) {
+        int count = items.size() - from;
+        if (count <= 0) return null;
+        int realCount = Math.max(count, totalCount);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = glassBg(dp(18));
+        bg.setStroke(Math.max(1, (int) dpf(1.2f)),
+                darkMode ? 0x59FFFFFF : 0x400B6B6B);
+        box.setBackground(bg);
+        box.setPadding(dp(14), dp(10), dp(14), dp(6));
+        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        boxLp.setMargins(0, dp(12), 0, dp(2));
+        box.setLayoutParams(boxLp);
+        LinearLayout headRow = new LinearLayout(this);
+        headRow.setOrientation(LinearLayout.HORIZONTAL);
+        headRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView head = tv("接下来 · 还有 " + realCount + " 件", 12.5f, heroSub, true);
+        headRow.addView(head, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (realCount > 3) {
+            TextView all = tv("全部 ›", 12.5f, heroSub, true);
+            all.setMinimumHeight(dp(48));
+            all.setGravity(Gravity.CENTER_VERTICAL);
+            feedback(all);
+            all.setContentDescription("查看全部规划");
+            all.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { switchTab(4); }
+            });
+            headRow.addView(all);
+        }
+        box.addView(headRow);
+        int shown = Math.min(3, count);
+        for (int i = 0; i < shown; i++) {
+            final JSONObject nx = items.get(from + i);
+            final long due = nx.optLong("due");
+            final boolean overdue = due < now;
+            if (i > 0) {
+                View div = new View(this);
+                div.setBackgroundColor(darkMode ? 0x33FFFFFF : 0x1F0B6B6B);
+                box.addView(div, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+            }
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(52));
+            feedback(row);
+            row.setContentDescription(nx.optString("title") + "，查看规划详情");
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showPlanActions(nx); }
+            });
+            FrameLayout circle = new FrameLayout(this);
+            GradientDrawable cd = new GradientDrawable();
+            cd.setShape(GradientDrawable.OVAL);
+            cd.setColor(CARD);
+            cd.setStroke(dp(2), overdue ? RED : TEAL_DEEP);
+            circle.setBackground(cd);
+            FrameLayout circleHit = new FrameLayout(this);
+            FrameLayout.LayoutParams circleLp =
+                    new FrameLayout.LayoutParams(dp(26), dp(26));
+            circleLp.gravity = Gravity.CENTER;
+            circleHit.addView(circle, circleLp);
+            circleHit.setBackground(ripple(rounded(0, dp(24), 0), accentAlpha(0x1A)));
+            feedback(circleHit);
+            circleHit.setContentDescription("完成 " + nx.optString("title"));
+            circleHit.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (due >= Store.startOfDay(now) + 24L * 3600 * 1000) {
+                        toast("还没到时间");
+                        return;
+                    }
+                    popCheck(circle, new Runnable() {
+                        @Override public void run() {
+                            Scheduler.completePlan(MainActivity.this,
+                                    nx.optString("id"));
+                            toast("已完成");
+                            render();
+                        }
+                    });
+                }
+            });
+            row.addView(circleHit, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setPadding(dp(2), 0, dp(4), 0);
+            TextView title = tv(nx.optString("title"), 15, heroInk, true);
+            title.setMaxLines(1);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            texts.addView(title);
+            String day = Store.sameDay(due, now) ? ""
+                    : Store.sameDay(due, now + 24L * 3600 * 1000) ? "明天 "
+                    : Store.fmtDate(due) + " ";
+            String cat = nx.optString("category", "其他");
+            TextView meta = tv(day + Store.fmtTime(due)
+                    + ("其他".equals(cat) ? "" : " · " + cat)
+                    + (overdue ? " · 还没做" : ""),
+                    12.5f, overdue ? RED_TEXT : heroSub, overdue);
+            meta.setMaxLines(1);
+            meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            texts.addView(meta);
+            row.addView(texts, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView chev = tv("›", 17, heroSub, false);
+            row.addView(chev);
+            box.addView(row);
+        }
+        return box;
     }
 
     /** Hero background v3.1: light cyan gradient + fine wave-contour
@@ -8373,7 +8626,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 4.9", new View.OnClickListener() {
+                "版本 5.0", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -8383,7 +8636,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v4.9", new View.OnClickListener() {
+                "v5.0", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -8391,7 +8644,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v4.8 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v5.0 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -9346,6 +9599,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v5.0", "提醒隐去不再卡：先流畅收起、后台处理，隐去的提醒收在左下角小浮标，点开能恢复，5 分钟后再提醒。今日英雄卡加框显示接下来的多件规划，每件时间标题都看得清，点哪件看哪件。"},
                 {"v4.9", "修隐去弹窗闪退：隐去/完成等操作改到下一帧执行，不再在触摸中途改界面。修打开就默认弹提醒：隐去后 5 分钟内不再冒头，过了时间的规划只提醒一次，旧提醒自动清理。图标换谷歌官方 Material Symbols 图标系统（底栏、新建、提醒），包体涨到正常 App 大小。"},
                 {"v4.8", "规划卡加描边，在浅色背景上看得清；过了时间统一说「还没做」，不再说过期逾期。弹出选择框全换新版组件：描边卡片行、渐变图标、副标题和箭头。提醒弹窗点外面或下滑就能先隐去，5 分钟后再提醒，不必非点按钮；前台横幅上滑也能隐去。"},
                 {"v4.7", "修输入框占位符又粗又大、光标压字：占位符改正常字重浅灰，输入后才变正文样式，光标改青色细条。加好看组件：全 App 统一内置思源黑体、空状态插画、柱状图渐变轨道加生长动画。包变大是字体资源，正常 App 大小。"},

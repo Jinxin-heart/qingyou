@@ -521,6 +521,30 @@ public class LogicTest {
             check("prune keeps dedupe (no dup enqueue)",
                     Store.reminderQueue(qroot).length() == 1);
         }
+        // v5.0 docked (tucked-away) reminder
+        {
+            long now = ts(2026, 12, 30, 16, 43);
+            JSONObject droot = new JSONObject();
+            JSONObject dp = plan(now - 60000, "once"); dp.put("id", "dock1");
+            droot.put("plans", new JSONArray().put(dp));
+            droot.put("timers", new JSONArray());
+            Store.setDockedReminder(droot, "plan", "dock1", "rt", "b",
+                    now + 5 * 60000);
+            check("dock visible before until",
+                    Store.dockedReminder(droot, now) != null
+                    && "rt".equals(Store.dockedReminder(droot, now)
+                            .optString("title")));
+            check("dock expires at until",
+                    Store.dockedReminder(droot, now + 5 * 60000) == null);
+            Store.setDockedReminder(droot, "plan", "gone", "x", "",
+                    now + 5 * 60000);
+            check("dock hidden when plan deleted",
+                    Store.dockedReminder(droot, now) == null);
+            Store.setDockedReminder(droot, "plan", "dock1", "rt", "b",
+                    now + 5 * 60000);
+            Store.clearDockedReminder(droot);
+            check("dock cleared", Store.dockedReminder(droot, now) == null);
+        }
         System.out.println("RESULT pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);
     }

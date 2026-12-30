@@ -517,6 +517,45 @@ public final class Store {
         }
     }
 
+    // ---------- docked (tucked-away) reminder v5.0 ----------
+    // Hiding a reminder tucks it into a corner dock chip instead of
+    // making it vanish: the dock state persists in root so it survives
+    // leaving/returning, and tapping the chip expands it back.
+    public static void setDockedReminder(JSONObject root, String type, String id,
+                                         String title, String body, long until) {
+        try {
+            JSONObject d = new JSONObject();
+            d.put("type", type);
+            d.put("id", id);
+            d.put("title", title == null ? "提醒" : title);
+            d.put("body", body == null ? "" : body);
+            d.put("until", until);
+            root.put("dockedReminder", d);
+        } catch (JSONException ignored) {}
+    }
+
+    /** Docked reminder still valid at now (not expired, plan/timer alive
+     *  and not skipped); null when there is nothing tucked away. */
+    public static JSONObject dockedReminder(JSONObject root, long now) {
+        JSONObject d = root.optJSONObject("dockedReminder");
+        if (d == null) return null;
+        if (d.optLong("until", 0) <= now) return null;
+        String type = d.optString("type");
+        String id = d.optString("id");
+        if ("timer".equals(type)) {
+            JSONObject t = findTimer(root, id);
+            if (t == null || isSkippedState(t)) return null;
+        } else if (!"test".equals(type)) {
+            JSONObject p = findPlan(root, id);
+            if (p == null || isSkippedState(p)) return null;
+        }
+        return d;
+    }
+
+    public static void clearDockedReminder(JSONObject root) {
+        root.remove("dockedReminder");
+    }
+
     /**
      * Today focus list: every pending plan due before end of today (incl.
      * overdue), filled up to focusCount with upcoming plans.
@@ -1312,6 +1351,7 @@ public final class Store {
         try {
             JSONObject copy = new JSONObject(root.toString());
             copy.remove("reminderQueue");
+            copy.remove("dockedReminder");
             return contentHash(canonicalJson(copy));
         } catch (JSONException e) {
             return contentHash(root.toString());

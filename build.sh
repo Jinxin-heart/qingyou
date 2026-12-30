@@ -32,7 +32,7 @@ sed -e "s/package=\"com.jin.qingyouji\"/package=\"$PKG\"/" \
 cat > "$BUILD/gen/com/jin/qingyouji/BuildConfig.java" <<EOF
 package com.jin.qingyouji;
 public final class BuildConfig {
-    public static final String VERSION = "4.9";
+    public static final String VERSION = "5.0";
 }
 EOF
 
@@ -48,8 +48,8 @@ echo "== aapt2 link =="
   --java "$BUILD/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 36 \
-  --version-name 4.9 \
+  --version-code 37 \
+  --version-name 5.0 \
   "$BUILD/compiled/res.zip"
 
 echo "== javac =="
