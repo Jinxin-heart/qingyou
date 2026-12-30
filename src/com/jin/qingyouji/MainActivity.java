@@ -7276,13 +7276,17 @@ applySans(meta, overdue);
         title.setPadding(0, 0, 0, 0);
         titleRow.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        // more button
+        // more button: vector dots (v6.1; text "···" scattered in the
+        // bundled font). 48dp touch target, no filled grey square.
         FrameLayout more = new FrameLayout(this);
-        TextView dots = tv("···", 18, FAINT, true);
-        dots.setGravity(Gravity.CENTER);
-        dots.setPadding(0, 0, 0, dp(6));
-        more.addView(dots);
-        more.setBackground(ripple(rounded(SOFT2, dp(15), 0), accentAlpha(0x1A)));
+        ImageView dots = icon(R.drawable.ic_more, FAINT, 22);
+        FrameLayout.LayoutParams dotsLp =
+                new FrameLayout.LayoutParams(dp(22), dp(22));
+        dotsLp.gravity = Gravity.CENTER;
+        more.addView(dots, dotsLp);
+        more.setContentDescription("更多操作");
+        more.setBackground(ripple(rounded(0x00000000, dp(24), 0),
+                accentAlpha(0x1A)));
         feedback(more);
         more.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showPlanActions(p); }
@@ -7290,9 +7294,9 @@ applySans(meta, overdue);
         titleRow.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
         main.addView(titleRow);
 
-        // meta chips
-        LinearLayout meta = new LinearLayout(this);
-        meta.setOrientation(LinearLayout.HORIZONTAL);
+        // meta chips: wrap to next line (v6.1; was a horizontal scroll
+        // row, so chips past the edge were cut mid-character)
+        FlowLayout meta = new FlowLayout();
         meta.setPadding(0, dp(8), 0, 0);
         meta.addView(chipView(p.optString("category", "其他"), SOFT, TEAL_DEEP));
         meta.addView(chipView(Store.repeatLabel(p), SOFT2, MUTED));
@@ -7319,14 +7323,7 @@ applySans(meta, overdue);
         if (p.optInt("advanceMinutes", 0) > 0) {
             meta.addView(chipView("提前" + p.optInt("advanceMinutes") + "分钟", SOFT2, MUTED));
         }
-        android.widget.HorizontalScrollView metaScroll =
-                new android.widget.HorizontalScrollView(this);
-        metaScroll.setHorizontalScrollBarEnabled(false);
-        metaScroll.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showPlanActions(p); }
-        });
-        metaScroll.addView(meta);
-        main.addView(metaScroll);
+        main.addView(meta);
 
         if (!p.optString("note").isEmpty()) {
             TextView note = tv(p.optString("note"), 13.5f, MUTED, false);
@@ -7382,7 +7379,9 @@ applySans(meta, overdue);
                 st.setPadding(dp(10), 0, 0, 0);
                 if (done) st.setPaintFlags(st.getPaintFlags()
                         | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
-                row.addView(st);
+                // weight: long subtask text wraps inside the card (v6.1)
+                row.addView(st, new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 row.setBackground(ripple(rounded(0x00000000, dp(12), 0), accentAlpha(0x14)));
                 feedback(row);
                 row.setContentDescription(s.optString("text") + "，查看规划详情");
@@ -9721,7 +9720,7 @@ applySans(meta, overdue);
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 6.0", new View.OnClickListener() {
+                "版本 6.1", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -9731,7 +9730,7 @@ applySans(meta, overdue);
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v6.0", new View.OnClickListener() {
+                "v6.1", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -9739,7 +9738,7 @@ applySans(meta, overdue);
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v6.0 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v6.1 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -10694,6 +10693,7 @@ applySans(meta, overdue);
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v6.1", "规划卡右上角三点改正常图标，不再散成几个点；标签太多时自动换行，不再被卡片边缘切掉一半。英雄卡保持没框。"},
                 {"v6.0", "「接下来」去掉白框，改回没框：接下来的任务直接是列表行，用分隔线分开，没有白底和边框，贴着英雄卡背景。完成仍原地变状态不闪。"},
                 {"v5.9", "「接下来」框只在真的有接下来任务时才出现，有几件显示几行；没有下一件或今天都完成时不再框出一块空地，英雄卡变紧凑。"},
                 {"v5.8", "今天还没有安排时英雄卡变简洁：一句话加新建按钮，不再显示大大的 0 件和空的接下来框；有安排和全部完成时高度不变，完成不跳动。"},
@@ -13098,6 +13098,80 @@ applySans(meta, overdue);
             }
         }));
         showSheet(dialog, sheet);
+    }
+
+    /** Wrapping row for chips (v6.1): children flow left-to-right and
+     *  wrap to the next line instead of overflowing off the card edge.
+     *  A child wider than the row is measured capped to the row width,
+     *  so its own ellipsize applies instead of mid-character clipping. */
+    private class FlowLayout extends ViewGroup {
+        FlowLayout() { super(MainActivity.this); }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int avail = MeasureSpec.getSize(widthSpec)
+                    - getPaddingLeft() - getPaddingRight();
+            int x = 0, y = 0, rowH = 0, maxX = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View c = getChildAt(i);
+                if (c.getVisibility() == GONE) continue;
+                MarginLayoutParams lp = (MarginLayoutParams) c.getLayoutParams();
+                c.measure(MeasureSpec.makeMeasureSpec(
+                                Math.max(0, avail - lp.leftMargin - lp.rightMargin),
+                                MeasureSpec.AT_MOST),
+                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                int w = c.getMeasuredWidth() + lp.leftMargin + lp.rightMargin;
+                int h = c.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
+                if (x > 0 && x + w > avail) {
+                    y += rowH;
+                    x = 0;
+                    rowH = 0;
+                }
+                x += w;
+                maxX = Math.max(maxX, x);
+                rowH = Math.max(rowH, h);
+            }
+            int width = MeasureSpec.getMode(widthSpec) == MeasureSpec.EXACTLY
+                    ? MeasureSpec.getSize(widthSpec)
+                    : maxX + getPaddingLeft() + getPaddingRight();
+            setMeasuredDimension(width,
+                    y + rowH + getPaddingTop() + getPaddingBottom());
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int avail = r - l - getPaddingLeft() - getPaddingRight();
+            int x = getPaddingLeft(), y = getPaddingTop(), rowH = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View c = getChildAt(i);
+                if (c.getVisibility() == GONE) continue;
+                MarginLayoutParams lp = (MarginLayoutParams) c.getLayoutParams();
+                int w = c.getMeasuredWidth() + lp.leftMargin + lp.rightMargin;
+                int h = c.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
+                if (x > getPaddingLeft() && x - getPaddingLeft() + w > avail) {
+                    y += rowH;
+                    x = getPaddingLeft();
+                    rowH = 0;
+                }
+                c.layout(x + lp.leftMargin, y + lp.topMargin,
+                        x + lp.leftMargin + c.getMeasuredWidth(),
+                        y + lp.topMargin + c.getMeasuredHeight());
+                x += w;
+                rowH = Math.max(rowH, h);
+            }
+        }
+
+        @Override protected LayoutParams generateDefaultLayoutParams() {
+            return new MarginLayoutParams(LayoutParams.WRAP_CONTENT,
+                    LayoutParams.WRAP_CONTENT);
+        }
+
+        @Override protected LayoutParams generateLayoutParams(LayoutParams p) {
+            return new MarginLayoutParams(p);
+        }
+
+        @Override public LayoutParams generateLayoutParams(
+                android.util.AttributeSet attrs) {
+            return new MarginLayoutParams(getContext(), attrs);
+        }
     }
 
     /** Horizontal-swipe container (month switching), intercepts only clear swipes. */
