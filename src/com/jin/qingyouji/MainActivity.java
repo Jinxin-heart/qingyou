@@ -2657,16 +2657,17 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setTag("heroNextBox");
-        GradientDrawable bg = glassBg(dp(18));
-        bg.setStroke(Math.max(1, (int) dpf(1.5f)),
-                darkMode ? 0x73FFFFFF : 0x660B6B6B);
-        box.setBackground(bg);
-        box.setPadding(dp(14), dp(10), dp(14), dp(6));
+        // v6.0: no box at all (user: white frame unnatural, revert
+        // to frameless). Next tasks are plain list rows on the hero
+        // background, separated by hairlines only. No white fill,
+        // no stroke, no rounded frame.
+        box.setBackground(null);
+        box.setPadding(0, dp(2), 0, 0);
         LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         box.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
-        boxLp.setMargins(0, dp(12), 0, dp(2));
+        boxLp.setMargins(0, dp(10), 0, 0);
         box.setLayoutParams(boxLp);
         LinearLayout headRow = new LinearLayout(this);
         headRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2688,15 +2689,19 @@ public class MainActivity extends Activity {
         });
         headRow.addView(all);
         box.addView(headRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(32)));
         for (int i = 0; i < 2; i++) {
             if (i > 0) {
                 View div = new View(this);
                 div.setTag("heroNextDiv");
                 div.setVisibility(count > 1 ? View.VISIBLE : View.GONE);
                 div.setBackgroundColor(darkMode ? 0x33FFFFFF : 0x1F0B6B6B);
-                box.addView(div, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+                LinearLayout.LayoutParams divLp =
+                        new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                Math.max(1, dp(1)));
+                divLp.setMargins(dp(50), 0, 0, 0);
+                box.addView(div, divLp);
             }
             LinearLayout row = heroNextSlot(i, heroInk, heroSub);
             row.setVisibility(i < count ? View.VISIBLE : View.GONE);
@@ -2781,7 +2786,7 @@ public class MainActivity extends Activity {
         chev.setVisibility(View.VISIBLE);
         GradientDrawable cd = new GradientDrawable();
         cd.setShape(GradientDrawable.OVAL);
-        cd.setColor(CARD);
+        cd.setColor(0); // transparent: no white disc on hero bg
         cd.setStroke(dp(2), overdue ? RED : TEAL_DEEP);
         circle.setBackground(cd);
         circleHit.setContentDescription("完成 " + nx.optString("title"));
@@ -9716,7 +9721,7 @@ applySans(meta, overdue);
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 5.9", new View.OnClickListener() {
+                "版本 6.0", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -9726,7 +9731,7 @@ applySans(meta, overdue);
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v5.9", new View.OnClickListener() {
+                "v6.0", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -9734,7 +9739,7 @@ applySans(meta, overdue);
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v5.9 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v6.0 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -10689,6 +10694,7 @@ applySans(meta, overdue);
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v6.0", "「接下来」去掉白框，改回没框：接下来的任务直接是列表行，用分隔线分开，没有白底和边框，贴着英雄卡背景。完成仍原地变状态不闪。"},
                 {"v5.9", "「接下来」框只在真的有接下来任务时才出现，有几件显示几行；没有下一件或今天都完成时不再框出一块空地，英雄卡变紧凑。"},
                 {"v5.8", "今天还没有安排时英雄卡变简洁：一句话加新建按钮，不再显示大大的 0 件和空的接下来框；有安排和全部完成时高度不变，完成不跳动。"},
                 {"v5.7", "勾选不再闪：点完成立刻原地变状态，英雄卡、接下来和清单只改文字颜色，不再整块刷新淡入。"},
