@@ -59,7 +59,7 @@ public final class Scheduler {
         if (nm.getNotificationChannel(id) != null) return;
         NotificationChannel ch = new NotificationChannel(
                 id, "规划提醒", NotificationManager.IMPORTANCE_HIGH);
-        ch.setDescription("青悠记的规划与短时提醒");
+        ch.setDescription("青悠记的规划与快捷提醒");
         ch.enableVibration(vibrate);
         if (vibrate) ch.setVibrationPattern(new long[]{0, 400, 200, 400});
         if (sound) {
@@ -308,7 +308,7 @@ public final class Scheduler {
         JSONObject t = Store.findTimer(root, id);
         if (t == null) return;
         long now = System.currentTimeMillis();
-        Store.addHistory(root, id, t.optString("title"), "短时提醒",
+        Store.addHistory(root, id, t.optString("title"), "快捷提醒",
                 t.optLong("triggerAt"), now, Store.ST_DONE, "timer", Store.snapshotOf(t));
         long next = nextTimerTrigger(t, Math.max(now, t.optLong("triggerAt")));
         if (next < 0) {
@@ -337,7 +337,7 @@ public final class Scheduler {
         JSONObject t = Store.findTimer(root, id);
         if (t == null || Store.isSkippedState(t)) return;
         long now = System.currentTimeMillis();
-        Store.addHistory(root, id, t.optString("title"), "短时提醒",
+        Store.addHistory(root, id, t.optString("title"), "快捷提醒",
                 t.optLong("triggerAt"), now, Store.ST_SKIPPED, "timer", Store.snapshotOf(t));
         if (t.optInt("intervalMinutes", 0) <= 0) {
             try {

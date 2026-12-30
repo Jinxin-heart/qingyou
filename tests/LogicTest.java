@@ -343,6 +343,26 @@ public class LogicTest {
         boolean classicFields = true;
         for (String ls : Literature.CLASSICS) if (ls.split("\\|", -1).length < 6) classicFields = false;
         check("classic fields complete", classicFields);
+        // v2.5 fragment search + full poem + counts
+        check("poem fragment no punct", Poems.searchLibrary("举头望明月低头思故乡", "", "").size() >= 1
+                && "静夜思".equals(Poems.searchLibrary("举头望明月低头思故乡", "", "").get(0)[0]));
+        check("poem fragment partial line", Poems.searchLibrary("千树万树梨花", "", "").size() >= 1);
+        check("poem fragment title ranked", "静夜思".equals(Poems.searchLibrary("静夜", "", "").get(0)[0]));
+        String[] full = Poems.libraryForLine(new String[]{"晚来天欲雪，能饮一杯无", "白居易", "问刘十九"});
+        check("daily line opens full poem", full != null && full[5].contains("绿蚁新醅酒"));
+        check("poem library expanded", Poems.LIBRARY.length >= 200);
+        check("daily lines expanded", Poems.POEMS.length >= 200);
+        check("philo expanded", Literature.PHILO.length >= 170);
+        check("idioms expanded", Literature.IDIOMS.length >= 290);
+        check("classics expanded", Literature.CLASSICS.length >= 65);
+        check("quotes expanded", Literature.QUOTES.length >= 100);
+        JSONObject cd = new JSONObject();
+        cd.put("date", System.currentTimeMillis() - 5L * 86400000L); cd.put("yearly", true);
+        check("yearly countdown rolls", Store.countdownDays(cd, System.currentTimeMillis()) > 300);
+        JSONObject tm = new JSONObject(); tm.put("id", "x1"); tm.put("title", "计时结束：跑步");
+        tm.put("triggerAt", 1); Store.timers(root).put(tm);
+        check("internal timer hidden", Store.sortedTimers(root).stream()
+                .noneMatch(t -> "x1".equals(t.optString("id"))));
         System.out.println("RESULT pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);
     }

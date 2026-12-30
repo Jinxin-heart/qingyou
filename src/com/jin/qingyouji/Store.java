@@ -484,7 +484,11 @@ public final class Store {
         JSONArray a = timers(root);
         for (int i = 0; i < a.length(); i++) {
             JSONObject t = a.optJSONObject(i);
-            if (t != null) list.add(t);
+            if (t == null || t.optBoolean("internal")) continue;
+            String title = t.optString("title");
+            if (title.startsWith("计时结束：") || title.startsWith("番茄专注结束：")
+                    || title.startsWith("番茄休息结束：")) continue;
+            list.add(t);
         }
         Collections.sort(list, new Comparator<JSONObject>() {
             @Override
@@ -660,7 +664,8 @@ public final class Store {
     public static String historyKind(JSONObject h) {
         String k = h == null ? "" : h.optString("kind");
         if ("timer".equals(k) || "plan".equals(k)) return k;
-        return h != null && "短时提醒".equals(h.optString("category")) ? "timer" : "plan";
+        String cat = h == null ? "" : h.optString("category");
+        return "快捷提醒".equals(cat) || "短时提醒".equals(cat) ? "timer" : "plan";
     }
 
     public static JSONObject findHistoryById(JSONObject root, String historyId) {
@@ -801,6 +806,18 @@ public final class Store {
     /** Whole days from now's day to target's day (target - now). */
     public static long daysUntil(long targetMillis, long nowMillis) {
         return (startOfDay(targetMillis) - startOfDay(nowMillis)) / (24L * 3600 * 1000);
+    }
+    /** Countdown days; yearly items roll to next year once passed. */
+    public static long countdownDays(JSONObject o, long nowMillis) {
+        long d = daysUntil(o.optLong("date"), nowMillis);
+        if (d < 0 && o.optBoolean("yearly")) {
+            Calendar c = cal(o.optLong("date"));
+            while (daysUntil(c.getTimeInMillis(), nowMillis) < 0) {
+                c.add(Calendar.YEAR, 1);
+            }
+            return daysUntil(c.getTimeInMillis(), nowMillis);
+        }
+        return d;
     }
     public static int coursePercent(JSONObject c) {
         if (c == null) return 0;

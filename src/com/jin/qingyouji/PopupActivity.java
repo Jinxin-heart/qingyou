@@ -114,8 +114,8 @@ public class PopupActivity extends Activity {
         } else if ("timer".equals(type)) {
             JSONObject t = Store.findTimer(root, id);
             if (t != null) {
-                title = t.optString("title", "短时提醒");
-                detail = "短时提醒 · " + Store.fmtDateTime(t.optLong("triggerAt"))
+                title = t.optString("title", "快捷提醒");
+                detail = "快捷提醒 · " + Store.fmtDateTime(t.optLong("triggerAt"))
                         + (t.optInt("intervalMinutes", 0) > 0
                         ? "\n每" + t.optInt("intervalMinutes") + "分钟重复，"
                         + String.format("%02d:%02d", t.optInt("windowStartMin", 540) / 60,

@@ -116,10 +116,10 @@ public class MainActivity extends Activity {
     private int lastRenderedTab = -1;
     private boolean firstRender = true;
     private TextView headerDate;
-    private final LinearLayout[] tabViews = new LinearLayout[20];
-    private final ImageView[] tabIcons = new ImageView[20];
-    private final TextView[] tabLabels = new TextView[20];
-    private final FrameLayout[] tabPills = new FrameLayout[20];
+    private final LinearLayout[] tabViews = new LinearLayout[24];
+    private final ImageView[] tabIcons = new ImageView[24];
+    private final TextView[] tabLabels = new TextView[24];
+    private final FrameLayout[] tabPills = new FrameLayout[24];
     private View drawerScrim;
     private LinearLayout drawerPanel;
     private ScrollView drawerScroll;
@@ -132,6 +132,9 @@ public class MainActivity extends Activity {
     private ImageView centerIcon;
     private TextView centerLabel;
     private int currentTab = 0;
+    private int partition = 0; // 0规划 1记录 2文学 3工具
+    private FrameLayout navHost;
+    private boolean searchFocusPending = false;
     private int devTapCount = 0;
     private long devTapLastAt = 0; // 0 today,1 calendar,3 settings,4 all,5 health,6 gym,7 study,8 diary,9 focus,10 short,11 habits,12 pomodoro,13 money,14 countdown,15 notes,16 weekly
     private boolean showCompletedToday = false;
@@ -147,6 +150,7 @@ public class MainActivity extends Activity {
     private int monthAnimDir = 0;
     private long selectedDay;
     private String noteQuery = "";
+    private String moneyDraftAmount = null, moneyDraftNote = null;
     private String poemCat = "", poemTheme = "", poemQuery = "";
     private int poemOffset = 0;
     private long schedDay = 0; // 0 = today; week-strip in-place day switch
@@ -154,6 +158,8 @@ public class MainActivity extends Activity {
     private int fontScalePct = 100;
     private int animSpeedPct = 100;
     private int heatmapWeeks = 12;
+    private int densityPct = 100;
+    private int cornerPct = 100;
     private String lblDo = "现在去做";
     private String lblSnooze = "晚点提醒我";
     private String lblSkip = "今天跳过";
@@ -164,9 +170,11 @@ public class MainActivity extends Activity {
 
     private void loadParams(JSONObject root) {
         JSONObject st = Store.settings(root);
-        fontScalePct = Store.paramInt(st, "fontScale", 100, 85, 130);
+        fontScalePct = Store.paramInt(st, "fontScale", 100, 80, 120);
         animSpeedPct = Store.paramInt(st, "animSpeed", 100, 50, 200);
         heatmapWeeks = Store.paramInt(st, "heatmapWeeks", 12, 4, 26);
+        densityPct = Store.paramInt(st, "density", 100, 85, 115);
+        cornerPct = Store.paramInt(st, "cornerRadius", 100, 50, 150);
         lblDo = Store.labelDo(st);
         lblSnooze = Store.labelSnooze(st);
         lblSkip = Store.labelSkip(st);
@@ -204,7 +212,7 @@ public class MainActivity extends Activity {
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         int sidePad = isLandscape() ? dp(72) : dp(16);
-        content.setPadding(sidePad, dp(8), sidePad, dp(32));
+        content.setPadding(sidePad, dp(4), sidePad, dp(24));
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -256,8 +264,9 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (drawerOpen) { closeDrawer(); return; }
-        if (currentTab >= 4) { goBackPage(); return; }
-        if (currentTab != 0) { switchTab(0); return; }
+        int home = partitionHome(partition);
+        if (currentTab != home) { switchTab(home); return; }
+        if (partition != 0) { switchPartition(0); return; }
         super.onBackPressed();
     }
 
@@ -329,7 +338,7 @@ public class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(12), dp(12), dp(16), dp(8));
+        header.setPadding(dp(12), dp(8), dp(16), dp(4));
 
         FrameLayout menuBtn = new FrameLayout(this);
         menuBtn.setBackground(ripple(rounded(SOFT2, dp(22), 0), accentAlpha(0x1A)));
@@ -356,7 +365,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams logoLp = new FrameLayout.LayoutParams(dp(56), dp(56));
         logoLp.gravity = Gravity.CENTER;
         logo.addView(logoImg, logoLp);
-        header.addView(logo, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        header.addView(logo, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
@@ -370,154 +379,228 @@ public class MainActivity extends Activity {
         header.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // circular + button
-        FrameLayout plus = new FrameLayout(this);
-        plus.setBackground(ripple(gradient(ACCENT_A, ACCENT_B, dp(24)), 0x33FFFFFF));
-        plus.setElevation(dp(5));
-        ImageView plusIcon = icon(R.drawable.ic_search, Color.WHITE, 21);
-        FrameLayout.LayoutParams pip = new FrameLayout.LayoutParams(dp(22), dp(22));
-        pip.gravity = Gravity.CENTER;
-        plus.addView(plusIcon, pip);
-        feedback(plus);
-        plus.setContentDescription("查看全部规划");
-        plus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { switchTab(4); }
-        });
-        header.addView(plus, new LinearLayout.LayoutParams(dp(48), dp(48)));
         return header;
     }
 
-    private View buildBottomNav() {
-        // Nav geometry (v1.4 fix): pill 64dp, floating, max-width 560dp centered
-        // in landscape; center circle 56dp raised so ~18dp protrudes above the
-        // pill. CRITICAL z-order: centerWrap elevation (18) must exceed the
-        // pill elevation (6) — in v1.3 the pill (10) covered the circle (8),
-        // leaving only a sliver visible. centerWrap is also added last and
-        // brought to front.
-        FrameLayout wrap = new FrameLayout(this);
-        wrap.setBackgroundColor(BG);
-        wrap.setClipChildren(false);
-        wrap.setClipToPadding(false);
+    // Partition navigation (v2.5): sidebar picks partition, bottom bar
+    // shows that partition's submodules (<=5, overflow via 更多).
+    private int partitionOf(int tab) {
+        if (tab == 19 || tab == 20) return 2;
+        if (tab == 3 || tab == 17 || tab == 18) return 3;
+        if (tab == 0 || tab == 1 || tab == 4 || tab == 10) return 0;
+        return 1;
+    }
+    private int partitionHome(int part) {
+        return part == 1 ? 11 : part == 2 ? 19 : part == 3 ? 3 : 0;
+    }
+    private void switchPartition(int part) {
+        if (part == partition) { switchTab(partitionHome(part)); return; }
+        partition = part;
+        rebuildNav(true);
+        switchTab(partitionHome(part));
+    }
 
+    private View buildBottomNav() {
+        navHost = new FrameLayout(this);
+        navHost.setBackgroundColor(BG);
+        navHost.setClipChildren(false);
+        navHost.setClipToPadding(false);
+        navHost.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(88)));
+        rebuildNav(false);
+        return navHost;
+    }
+
+    private void rebuildNav(boolean animate) {
+        if (navHost == null) return;
+        navHost.removeAllViews();
+        for (int i = 0; i < tabViews.length; i++) {
+            tabViews[i] = null; tabIcons[i] = null; tabLabels[i] = null; tabPills[i] = null;
+        }
         int screenW = getResources().getDisplayMetrics().widthPixels;
         int barW = Math.min(screenW - dp(32), dp(560));
-
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(8), dp(4), dp(8), dp(4));
-        bar.setBackground(rounded(CARD, dp(32), 0));
+        bar.setBackground(rounded(CARD, dp(30), 0));
         bar.setElevation(dp(6));
-        FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(barW, dp(64));
+        FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(barW, dp(60));
         barLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        barLp.bottomMargin = dp(12);
-        wrap.addView(bar, barLp);
+        barLp.bottomMargin = dp(10);
+        navHost.addView(bar, barLp);
 
-        final int[] slotTab = {0, 1, -1, 10, 3};
-        final String[] slotName = {"今日", "日历", "新建", "短时", "设置"};
-        final int[] slotIcon = {R.drawable.ic_today, R.drawable.ic_calendar,
-                R.drawable.ic_plus, R.drawable.ic_timer, R.drawable.ic_settings};
+        // slots: {name, iconRes, action} action>=0 tab, -1 center new,
+        // -2 more, -3..-6 lit sections, -7 params, -8 devtools, -9 changelog
+        Object[][] slots;
+        if (partition == 1) slots = new Object[][]{
+                {"习惯", R.drawable.ic_check, 11},
+                {"番茄", R.drawable.ic_timer, 12},
+                {"计时", R.drawable.ic_activity, 9},
+                {"健康", R.drawable.ic_activity, 5},
+                {"更多", R.drawable.ic_list, -2}};
+        else if (partition == 2) slots = new Object[][]{
+                {"诗词", R.drawable.ic_leaf, 19},
+                {"哲思", R.drawable.ic_edit, -3},
+                {"典故", R.drawable.ic_edit, -4},
+                {"古文", R.drawable.ic_edit, -5},
+                {"金句", R.drawable.ic_leaf, -6}};
+        else if (partition == 3) slots = new Object[][]{
+                {"设置", R.drawable.ic_settings, 3},
+                {"参数", R.drawable.ic_list, -7},
+                {"工具", R.drawable.ic_activity, -8},
+                {"记录", R.drawable.ic_calendar, -9}};
+        else slots = new Object[][]{
+                {"今日", R.drawable.ic_today, 0},
+                {"日历", R.drawable.ic_calendar, 1},
+                {"新建", R.drawable.ic_plus, -1},
+                {"提醒", R.drawable.ic_timer, 10},
+                {"全部", R.drawable.ic_list, 4}};
 
-        for (int slot = 0; slot < 5; slot++) {
-            final int idx = slotTab[slot];
-            if (slot == 2) {
+        for (Object[] slot : slots) {
+            final String name = (String) slot[0];
+            final int action = (Integer) slot[2];
+            if (action == -1) {
                 View spacer = new View(this);
-                bar.addView(spacer, new LinearLayout.LayoutParams(0, dp(56), 1.15f));
+                bar.addView(spacer, new LinearLayout.LayoutParams(0, dp(52), 1.15f));
                 continue;
             }
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
             item.setPadding(0, dp(2), 0, dp(2));
-
             FrameLayout pill = new FrameLayout(this);
-            ImageView iv = icon(slotIcon[slot], FAINT, 23);
-            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(23), dp(23));
+            ImageView iv = icon((Integer) slot[1], FAINT, 22);
+            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(22), dp(22));
             ivLp.gravity = Gravity.CENTER;
             pill.addView(iv, ivLp);
-            item.addView(pill, new LinearLayout.LayoutParams(dp(52), dp(30)));
-
-            TextView label = tv(slotName[slot], 11.5f, FAINT, false);
+            item.addView(pill, new LinearLayout.LayoutParams(dp(48), dp(28)));
+            TextView label = tv(name, 11.5f, FAINT, false);
             label.setGravity(Gravity.CENTER);
             label.setPadding(0, dp(2), 0, 0);
             item.addView(label);
-
             feedback(item);
+            item.setContentDescription(name);
             item.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { switchTab(idx); }
+                @Override public void onClick(View v) { onNavSlot(action); }
             });
-            tabViews[idx] = item;
-            tabIcons[idx] = iv;
-            tabLabels[idx] = label;
-            tabPills[idx] = pill;
-            bar.addView(item, new LinearLayout.LayoutParams(0, dp(56), 1f));
+            if (action >= 0) {
+                tabViews[action] = item; tabIcons[action] = iv;
+                tabLabels[action] = label; tabPills[action] = pill;
+            } else if (action <= -3 && action >= -6) {
+                int key = 20 + (-action - 3); // 20..23 lit section keys
+                tabViews[key] = item; tabIcons[key] = iv;
+                tabLabels[key] = label; tabPills[key] = pill;
+            }
+            bar.addView(item, new LinearLayout.LayoutParams(0, dp(52), 1f));
         }
+        if (partition == 0) {
+            centerWrap = new LinearLayout(this);
+            centerWrap.setOrientation(LinearLayout.VERTICAL);
+            centerWrap.setGravity(Gravity.CENTER_HORIZONTAL);
+            centerWrap.setClipChildren(false);
+            centerWrap.setElevation(dp(18));
+            centerCircle = new FrameLayout(this);
+            centerIcon = icon(R.drawable.ic_plus, Color.WHITE, 24);
+            FrameLayout.LayoutParams ciLp = new FrameLayout.LayoutParams(dp(24), dp(24));
+            ciLp.gravity = Gravity.CENTER;
+            centerCircle.addView(centerIcon, ciLp);
+            centerCircle.setElevation(dp(18));
+            centerCircle.setBackground(ripple(gradient(ACCENT_A, ACCENT_B, dp(26)), 0x33FFFFFF));
+            centerWrap.addView(centerCircle, new LinearLayout.LayoutParams(dp(52), dp(52)));
+            centerLabel = tv("新建", 11.5f, TEAL, true);
+            centerLabel.setGravity(Gravity.CENTER);
+            centerLabel.setPadding(0, dp(2), 0, 0);
+            centerWrap.addView(centerLabel);
+            feedback(centerWrap);
+            centerWrap.setContentDescription("新建规划");
+            centerWrap.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showPlanEditor(null); }
+            });
+            FrameLayout.LayoutParams cwLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cwLp.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
+            cwLp.topMargin = dp(2);
+            navHost.addView(centerWrap, cwLp);
+            centerWrap.bringToFront();
+        }
+        refreshNav(false);
+        if (animate) {
+            bar.setAlpha(0f); bar.setTranslationY(dp(10));
+            bar.animate().alpha(1f).translationY(0).setDuration(dur(240))
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
+        }
+    }
 
-        // raised circular center button （新建） — above the pill
-        centerWrap = new LinearLayout(this);
-        centerWrap.setOrientation(LinearLayout.VERTICAL);
-        centerWrap.setGravity(Gravity.CENTER_HORIZONTAL);
-        centerWrap.setClipChildren(false);
-        centerWrap.setElevation(dp(18));
-        centerCircle = new FrameLayout(this);
-        centerIcon = icon(R.drawable.ic_plus, Color.WHITE, 27);
-        FrameLayout.LayoutParams ciLp = new FrameLayout.LayoutParams(dp(26), dp(26));
-        ciLp.gravity = Gravity.CENTER;
-        centerCircle.addView(centerIcon, ciLp);
-        centerCircle.setElevation(dp(18));
-        centerWrap.addView(centerCircle, new LinearLayout.LayoutParams(dp(56), dp(56)));
-        centerLabel = tv("新建", 11.5f, TEAL, true);
-        centerLabel.setGravity(Gravity.CENTER);
-        centerLabel.setPadding(0, dp(2), 0, 0);
-        centerWrap.addView(centerLabel);
-        feedback(centerWrap);
-        centerWrap.setContentDescription("新建规划");
-        centerWrap.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showPlanEditor(null); }
-        });
-        FrameLayout.LayoutParams cwLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cwLp.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
-        cwLp.topMargin = dp(2);
-        wrap.addView(centerWrap, cwLp);
-        centerWrap.bringToFront();
-        // wrap height: circle top(2) + protrusion + pill(64) + bottom margin(12)
-        // pill top = 94-12-64 = 18; circle 2..58 protrudes 16dp above pill,
-        // label sits at ~60..76 inside pill area, fully visible.
-        wrap.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(94)));
-        return wrap;
+    private void onNavSlot(int action) {
+        if (action >= 0) { switchTab(action); return; }
+        if (action == -2) { showMoreSheet(); return; }
+        if (action <= -3 && action >= -6) {
+            litSection = -action - 3;
+            if (currentTab == 20) render(); else switchTab(20);
+            refreshNav(true);
+            return;
+        }
+        if (action == -7 || action == -8) {
+            JSONObject root = Store.load(this);
+            if (!Store.devUnlocked(root)) {
+                toast("开发者模式未开启：在设置「关于」连点版本号 7 次");
+                switchTab(3);
+            } else if (action == -7) switchTab(17);
+            else switchTab(18);
+            return;
+        }
+        if (action == -9) showChangelogSheet();
+    }
+
+    private void showMoreSheet() {
+        final Dialog dialog = bottomSheet();
+        LinearLayout sheet = sheetLayout(dialog);
+        TextView title = tv("记录 · 更多", 18, INK, true);
+        title.setPadding(dp(4), dp(2), dp(4), dp(10));
+        sheet.addView(title);
+        Object[][] items = {
+                {"健身", R.drawable.ic_activity, 6}, {"学习", R.drawable.ic_edit, 7},
+                {"每日复盘", R.drawable.ic_edit, 8}, {"周复盘", R.drawable.ic_calendar, 16},
+                {"记账", R.drawable.ic_list, 13}, {"倒数日", R.drawable.ic_calendar_add, 14},
+                {"随手记", R.drawable.ic_edit, 15}};
+        for (final Object[] it : items) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(52));
+            row.setPadding(dp(8), dp(6), dp(8), dp(6));
+            row.addView(icon((Integer) it[1], TEAL, 22),
+                    new LinearLayout.LayoutParams(dp(36), dp(36)));
+            row.addView(tv((String) it[0], 16, INK, false));
+            feedback(row);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dialog.dismiss(); switchTab((Integer) it[2]);
+                }
+            });
+            sheet.addView(row);
+        }
+        showSheet(dialog, sheet);
     }
 
     private void refreshNav(boolean animate) {
-        for (int i : new int[]{0, 1, 10, 3}) {
+        for (int i = 0; i < tabViews.length; i++) {
             if (tabViews[i] == null) continue;
-            boolean active = i == currentTab;
+            boolean active = i == currentTab
+                    || (currentTab == 20 && i == 20 + litSection);
             tabIcons[i].setColorFilter(active ? TEAL : FAINT);
             tabLabels[i].setTextColor(active ? TEAL : FAINT);
             tabLabels[i].setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            tabPills[i].setBackground(active ? rounded(SOFT, dp(15), 0) : null);
+            tabPills[i].setBackground(active ? rounded(SOFT, dp(14), 0) : null);
             if (animate && active) {
                 tabPills[i].setScaleX(0.7f);
                 tabPills[i].setAlpha(0.3f);
-                tabPills[i].animate().scaleX(1f).alpha(1f).setDuration(dur(260))
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
-                        .start();
-                tabIcons[i].setTranslationY(dp(2));
-                tabIcons[i].animate().translationY(0).setDuration(dur(260))
+                tabPills[i].animate().scaleX(1f).alpha(1f).setDuration(dur(240))
                         .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
                         .start();
             }
         }
-        // center + button is always the teal gradient create action
-        centerCircle.setBackground(ripple(
-                gradient(ACCENT_A, ACCENT_B, dp(31)), 0x33FFFFFF));
-        centerIcon.setColorFilter(Color.WHITE);
-        centerLabel.setTextColor(TEAL);
-        centerLabel.setTypeface(Typeface.DEFAULT_BOLD);
-        centerCircle.setElevation(dp(18));
-        centerWrap.setElevation(dp(18));
-        centerWrap.bringToFront();
     }
 
     // ---------- rendering dispatch ----------
@@ -529,6 +612,8 @@ public class MainActivity extends Activity {
         }
         if (tab != currentTab) previousTab = currentTab;
         currentTab = tab;
+        int part = partitionOf(tab);
+        if (part != partition) { partition = part; rebuildNav(true); }
         render();
     }
 
@@ -576,6 +661,12 @@ public class MainActivity extends Activity {
             animateContentIn();
         }
         firstRender = false;
+        if (searchFocusPending) {
+            searchFocusPending = false;
+            content.post(new Runnable() {
+                @Override public void run() { refocusSearch(content); }
+            });
+        }
         scheduleAutoPushCheck();
     }
 
@@ -597,6 +688,25 @@ public class MainActivity extends Activity {
             }
         };
         mainHandler.postDelayed(pendingAutoPush, 3000);
+    }
+
+    private boolean refocusSearch(View v) {
+        if (v instanceof EditText) {
+            EditText e = (EditText) v;
+            CharSequence hint = e.getHint();
+            if (hint != null && hint.toString().startsWith("搜")) {
+                e.requestFocus();
+                e.setSelection(e.getText().length());
+                return true;
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (refocusSearch(g.getChildAt(i))) return true;
+            }
+        }
+        return false;
     }
 
     /** Apple-style entrance: content fades in with a gentle rise, cards stagger. */
@@ -920,7 +1030,7 @@ public class MainActivity extends Activity {
         addHabitRowToday(root, now);
         addWorkbenchOverview(root, progress, focus, now);
 
-        content.addView(sectionTitle("短时提醒"));
+        content.addView(sectionTitle("快捷提醒"));
         LinearLayout chips = new LinearLayout(this);
         chips.setOrientation(LinearLayout.HORIZONTAL);
         addTimerChip(chips, R.drawable.ic_drop, "喝水", "30 分钟", "喝水", 30);
@@ -1601,7 +1711,7 @@ public class MainActivity extends Activity {
                 activeT2 == null ? "正计时 / 倒计时，统计投入时长"
                         : "计时中 · " + activeT2.optString("title"), 9));
         int timerCount = Store.sortedTimers(root).size();
-        row3.addView(entryCard(R.drawable.ic_bell, "短时提醒",
+        row3.addView(entryCard(R.drawable.ic_bell, "快捷提醒",
                 timerCount == 0 ? "喝水 / 活动 / 护眼一键开始"
                         : timerCount + " 个进行中", 10));
         content.addView(row3);
@@ -1819,6 +1929,31 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         menu.addView(brand);
 
+        // partition selector: tapping switches bottom bar submodules
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setBackground(rounded(SOFT2, dp(16), 0));
+        seg.setPadding(dp(4), dp(4), dp(4), dp(4));
+        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        segLp.topMargin = dp(18);
+        String[] partNames = {"规划", "记录", "文学", "工具"};
+        for (int i = 0; i < 4; i++) {
+            final int part = i;
+            TextView t = tv(partNames[i], 14, i == partition ? INK : MUTED, i == partition);
+            t.setGravity(Gravity.CENTER);
+            if (i == partition) t.setBackground(rounded(CARD, dp(12), 0));
+            feedback(t);
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    closeDrawer(); switchPartition(part);
+                }
+            });
+            seg.addView(t, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        }
+        menu.addView(seg, segLp);
+
         JSONObject active = Store.activeTimer(root);
         String timerSummary = active != null
                 ? ("countdown".equals(active.optString("mode")) ? "倒计时中 · " : "计时中 · ")
@@ -1842,6 +1977,9 @@ public class MainActivity extends Activity {
                 "完成情况与过往记录", 1, false));
         menu.addView(drawerItem(R.drawable.ic_search, "全部规划",
                 "搜索、筛选所有规划", 4, false));
+        menu.addView(drawerItem(R.drawable.ic_bell, "快捷提醒",
+                shortCount == 0 ? "喝水 / 活动 / 护眼" : shortCount + " 个进行中",
+                10, shortCount > 0));
 
         menu.addView(drawerGroup("记录"));
         menu.addView(drawerItem(R.drawable.ic_check, "习惯打卡",
@@ -1860,25 +1998,21 @@ public class MainActivity extends Activity {
                 diary == null ? "今天还没写" : diary.optString("mood") + " 已记录",
                 8, false));
 
-        menu.addView(drawerItem(R.drawable.ic_calendar_add, "倒数日",
-                countdownSummary(root, now), 14, false));
-        menu.addView(drawerItem(R.drawable.ic_edit, "快速记录",
-                Store.notes(root).length() == 0 ? "想法先记下来，再转规划"
-                        : Store.notes(root).length() + " 条想法暂存", 15, false));
-        menu.addView(drawerGroup("生活"));
+        menu.addView(drawerItem(R.drawable.ic_activity, "周复盘",
+                "本周计划、专注、习惯与支出汇总", 16, false));
         menu.addView(drawerItem(R.drawable.ic_list, "记账",
                 moneySummary(root, now), 13, false));
+        menu.addView(drawerItem(R.drawable.ic_calendar_add, "倒数日",
+                countdownSummary(root, now), 14, false));
+        menu.addView(drawerItem(R.drawable.ic_edit, "随手记",
+                Store.notes(root).length() == 0 ? "想法先记下来，再转规划"
+                        : Store.notes(root).length() + " 条想法暂存", 15, false));
         menu.addView(drawerGroup("文学"));
         menu.addView(drawerItem(R.drawable.ic_leaf, "诗词",
                 "每日一句 · 唐诗宋词文库", 19, false));
-        menu.addView(drawerItem(R.drawable.ic_edit, "文学",
+        menu.addView(drawerItem(R.drawable.ic_edit, "哲思典故",
                 "哲思 · 典故成语 · 古文 · 金句", 20, false));
-        menu.addView(drawerItem(R.drawable.ic_activity, "周复盘",
-                "本周计划、专注、习惯与支出汇总", 16, false));
         menu.addView(drawerGroup("工具"));
-        menu.addView(drawerItem(R.drawable.ic_bell, "短时提醒",
-                shortCount == 0 ? "喝水 / 活动 / 护眼" : shortCount + " 个进行中",
-                10, shortCount > 0));
         menu.addView(drawerItem(R.drawable.ic_settings, "设置",
                 "提醒、主题、备份与健康检查", 3, false));
 
@@ -2780,6 +2914,7 @@ public class MainActivity extends Activity {
                 String timerId = Store.newId();
                 t.put("id", timerId);
                 t.put("title", "计时结束：" + cap(title, 60));
+                t.put("internal", true);
                 t.put("triggerAt", now + minutes * 60000L);
                 t.put("intervalMinutes", 0);
                 t.put("windowStartMin", 540);
@@ -2959,7 +3094,7 @@ public class MainActivity extends Activity {
         java.util.List<JSONObject> list = Store.sortedCountdowns(root);
         if (list.isEmpty()) return "生日、考试、纪念日倒计时";
         JSONObject o = list.get(0);
-        long d = Store.daysUntil(o.optLong("date"), now);
+        long d = Store.countdownDays(o, now);
         return o.optString("title") + (d >= 0 ? " 还有 " + d + " 天" : " 已过 " + (-d) + " 天");
     }
 
@@ -2973,7 +3108,7 @@ public class MainActivity extends Activity {
     private void addPinnedCountdown(final JSONObject root, long now) {
         JSONObject o = Store.pinnedCountdown(root);
         if (o == null) return;
-        long d = Store.daysUntil(o.optLong("date"), now);
+        long d = Store.countdownDays(o, now);
         LinearLayout card = cardLayout();
         card.setBackground(ripple(gradient(ACCENT_A, ACCENT_B, dp(24)), 0x33FFFFFF));
         TextView t = tv("📌 " + o.optString("title"), 16, Color.WHITE, true);
@@ -3341,6 +3476,7 @@ public class MainActivity extends Activity {
         String id = Store.newId();
         t.put("id", id);
         t.put("title", title);
+        t.put("internal", true);
         t.put("triggerAt", a.optLong("endsAt"));
         t.put("intervalMinutes", 0);
         t.put("windowStartMin", 540);
@@ -3487,21 +3623,33 @@ public class MainActivity extends Activity {
                 : Store.findById(Store.expenses(root), editExpenseId);
         LinearLayout form = formCard();
         form.addView(formLabel(editing == null ? "记一笔" : "编辑这笔"));
+        final EditText amountIn = numInput("如 35.5",
+                moneyDraftAmount != null ? moneyDraftAmount
+                        : editing == null ? "" : fmtMoney(editing.optLong("cents")), true);
+        final EditText noteIn = textInput("如 午饭 / 地铁 / 工资",
+                moneyDraftNote != null ? moneyDraftNote
+                        : editing == null ? "" : editing.optString("note"));
         LinearLayout kindRow = chipRow();
         final TextView outChip = selectChip("支出", !expenseIncomeMode);
         final TextView inChip = selectChip("收入", expenseIncomeMode);
         outChip.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { expenseIncomeMode = false; render(); }
+            @Override public void onClick(View v) {
+                moneyDraftAmount = amountIn.getText().toString();
+                moneyDraftNote = noteIn.getText().toString();
+                expenseIncomeMode = false; render();
+            }
         });
         inChip.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { expenseIncomeMode = true; render(); }
+            @Override public void onClick(View v) {
+                moneyDraftAmount = amountIn.getText().toString();
+                moneyDraftNote = noteIn.getText().toString();
+                expenseIncomeMode = true; render();
+            }
         });
         kindRow.addView(outChip, chipLp());
         kindRow.addView(inChip, chipLp());
         form.addView(kindRow);
         form.addView(formLabel("金额（元）"));
-        final EditText amountIn = numInput("如 35.5",
-                editing == null ? "" : fmtMoney(editing.optLong("cents")), true);
         form.addView(amountIn);
         form.addView(formLabel("分类"));
         LinearLayout catRow1 = chipRow();
@@ -3511,6 +3659,8 @@ public class MainActivity extends Activity {
             TextView chip = selectChip(cat, cat.equals(expenseCategory));
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
+                    moneyDraftAmount = amountIn.getText().toString();
+                    moneyDraftNote = noteIn.getText().toString();
                     expenseCategory = cat; render();
                 }
             });
@@ -3519,8 +3669,6 @@ public class MainActivity extends Activity {
         form.addView(catRow1);
         form.addView(catRow2);
         form.addView(formLabel("备注（可选）"));
-        final EditText noteIn = textInput("如 午饭 / 地铁 / 工资",
-                editing == null ? "" : editing.optString("note"));
         form.addView(noteIn);
         form.addView(formLabel("月预算（元，0 = 不设）"));
         final EditText budgetIn = numInput("如 3000",
@@ -3556,6 +3704,7 @@ public class MainActivity extends Activity {
                                     clamp((int) parseNum(budgetIn, 0), 0, 10000000));
                         } catch (Exception ignored) {}
                         editExpenseId = null;
+                        moneyDraftAmount = null; moneyDraftNote = null;
                         toast("已记上");
                         saveAndRender(root);
                     }
@@ -3634,7 +3783,7 @@ public class MainActivity extends Activity {
                     "还没有倒数日", "在下面添加生日、考试、纪念日"));
         }
         for (final JSONObject o : list) {
-            long d = Store.daysUntil(o.optLong("date"), now);
+            long d = Store.countdownDays(o, now);
             LinearLayout card = cardLayout();
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -3754,11 +3903,11 @@ public class MainActivity extends Activity {
         content.addView(form);
     }
 
-    // ----- 快速记录 / 想法暂存 -----
+    // ----- 随手记 / 想法暂存 -----
 
     private void renderNotes(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead("快速记录", "想法先扔进来，之后转成规划");
+        subPageHead("随手记", "想法先扔进来，之后转成规划");
         LinearLayout form = formCard();
         form.addView(formLabel("记一个想法"));
         final EditText textIn = modernInput("如 周末去爬山 / 给小说加个伏笔…",
@@ -3798,7 +3947,7 @@ public class MainActivity extends Activity {
                     noteQuery = q;
                     // re-render list only via full render, keep focus by not
                     // re-rendering while typing short queries
-                    if (q.length() == 0 || q.length() >= 2) {
+                    if (q.length() >= 0) {
                         final int sel = searchIn.getSelectionStart();
                         render();
                         // focus returns to top; acceptable for search
@@ -3968,9 +4117,17 @@ public class MainActivity extends Activity {
         feedback(card);
         card.setContentDescription("每日一句诗词，点按查看完整诗词");
         card.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { switchTab(19); }
+            @Override public void onClick(View v) { openFullPoem(root, poem); }
         });
         return card;
+    }
+
+    /** Open the FULL poem (title/author/body/annotations) for a daily line. */
+    private void openFullPoem(final JSONObject root, String[] line) {
+        String[] full = Poems.libraryForLine(line);
+        if (full != null) { showPoemDetail(root, full); return; }
+        String[] synth = {line[2], line[1], "", "诗词", "", line[0], line[5], line[5]};
+        showPoemDetail(root, synth);
     }
 
     private void renderPoetry(final JSONObject root) {
@@ -4000,6 +4157,10 @@ public class MainActivity extends Activity {
         note.setGravity(Gravity.CENTER);
         note.setPadding(dp(8), dp(10), dp(8), 0);
         hero.addView(note);
+        hero.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openFullPoem(root, poem); }
+        });
+        feedback(hero);
         content.addView(hero);
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
@@ -4048,14 +4209,14 @@ public class MainActivity extends Activity {
             themeRow.addView(chip, chipLp());
         }
         content.addView(themeRow);
-        final EditText searchIn = textInput("搜索标题 / 作者 / 诗句…", poemQuery);
+        final EditText searchIn = textInput("搜一句诗 / 片段 / 标题 / 作者…", poemQuery);
         searchIn.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void afterTextChanged(Editable s) {
                 String q = s.toString();
-                if (!q.equals(poemQuery) && (q.length() == 0 || q.length() >= 2)) {
-                    poemQuery = q; render();
+                if (!q.equals(poemQuery) && (q.length() >= 0)) {
+                    poemQuery = q; searchFocusPending = true; render();
                 }
             }
         });
@@ -4076,8 +4237,19 @@ public class MainActivity extends Activity {
                     String[] p = Poems.libraryByTitle(key.substring(4));
                     if (p != null) content.addView(poemRow(root, p));
                 } else if (key.startsWith("line:")) {
-                    TextView t = tv("★ " + key.substring(5), 14, INK, false);
+                    final String lineText = key.substring(5);
+                    TextView t = tv("★ " + lineText, 14, INK, false);
                     t.setPadding(dp(4), dp(10), dp(4), dp(10));
+                    t.setMinHeight(dp(48));
+                    feedback(t);
+                    t.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            for (String[] pp : Poems.POEMS) {
+                                if (pp[0].equals(lineText)) { openFullPoem(root, pp); return; }
+                            }
+                            toast("这条收藏已不在库中");
+                        }
+                    });
                     content.addView(t);
                 }
             }
@@ -4088,9 +4260,19 @@ public class MainActivity extends Activity {
             for (int i = hist.length() - 1; i >= 0 && i >= hist.length() - 30; i--) {
                 JSONObject h = hist.optJSONObject(i);
                 if (h == null) continue;
-                TextView t = tv(h.optString("date") + "  " + h.optString("line")
+                final String hLine = h.optString("line");
+                TextView t = tv(h.optString("date") + "  " + hLine
                         + " ——" + h.optString("author"), 13, MUTED, false);
                 t.setPadding(dp(4), dp(8), dp(4), dp(8));
+                t.setMinHeight(dp(48));
+                feedback(t);
+                t.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        for (String[] pp : Poems.POEMS) {
+                            if (pp[0].equals(hLine)) { openFullPoem(root, pp); return; }
+                        }
+                    }
+                });
                 content.addView(t);
             }
         }
@@ -4260,9 +4442,16 @@ public class MainActivity extends Activity {
         dlg.show();
     }
 
+    /** Strip punctuation/whitespace so fragment search matches across
+     *  punctuation and line breaks (user remembers a line, not title). */
+    static String normSearch(String x) {
+        if (x == null) return "";
+        return x.replaceAll("[\\s，。、；：？！·…—「」『』《》〈〉“”‘’\\[\\]（）()【】,.!?;:'\"\\-]", "");
+    }
+
     private void renderLiterature(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead("文学", "哲思 · 典故 · 古文 · 金句");
+        subPageHead("哲思典故", "哲思 · 典故 · 古文 · 金句");
         String[] names = {"每日哲思", "典故成语", "古文精选", "名著金句"};
         LinearLayout seg = new LinearLayout(this);
         seg.setOrientation(LinearLayout.HORIZONTAL);
@@ -4287,14 +4476,14 @@ public class MainActivity extends Activity {
         }
         content.addView(seg);
         content.addView(spacer(12));
-        final EditText searchIn = textInput("搜索…", litQuery);
+        final EditText searchIn = textInput("搜片段 / 标题 / 作者…", litQuery);
         searchIn.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void afterTextChanged(Editable s) {
                 String q = s.toString();
-                if (!q.equals(litQuery) && (q.length() == 0 || q.length() >= 2)) {
-                    litQuery = q; render();
+                if (!q.equals(litQuery) && (q.length() >= 0)) {
+                    litQuery = q; searchFocusPending = true; render();
                 }
             }
         });
@@ -4315,20 +4504,41 @@ public class MainActivity extends Activity {
         }
         int shown = 0;
         for (String raw : pool) {
-            if (!litQuery.isEmpty() && !raw.contains(litQuery)) continue;
+            if (!litQuery.isEmpty() && !normSearch(raw).contains(normSearch(litQuery))) continue;
             content.addView(litRow(root, kind, raw));
             shown++;
-            if (shown >= 80) break;
+            if (shown >= 400) break;
         }
         if (shown == 0) {
             content.addView(emptyCard(R.drawable.ic_search, "没搜到", "换个关键词试试"));
+        } else {
+            TextView cnt = tv("共 " + shown + " 条", 12, FAINT, false);
+            cnt.setGravity(Gravity.CENTER);
+            content.addView(cnt);
         }
         JSONArray favs = root.optJSONArray("litFavs");
         if (favs != null && favs.length() > 0) {
             content.addView(sectionTitle("我的收藏"));
             for (int i = 0; i < favs.length(); i++) {
-                TextView t = tv("★ " + favs.optString(i), 14, INK, false);
+                final String key = favs.optString(i);
+                TextView t = tv("★ " + key.substring(key.indexOf(':') + 1), 14, INK, false);
                 t.setPadding(dp(4), dp(10), dp(4), dp(10));
+                t.setMinHeight(dp(48));
+                feedback(t);
+                t.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        String k = key.substring(0, key.indexOf(':'));
+                        String name = key.substring(key.indexOf(':') + 1);
+                        String[] pools = "philo".equals(k) ? Literature.PHILO
+                                : "idiom".equals(k) ? Literature.IDIOMS
+                                : "classic".equals(k) ? Literature.CLASSICS
+                                : Literature.QUOTES;
+                        for (String raw : pools) {
+                            if (raw.startsWith(name)) { litDetail(root, k, raw); return; }
+                        }
+                        toast("这条收藏已不在库中");
+                    }
+                });
                 content.addView(t);
             }
         }
@@ -4458,6 +4668,7 @@ public class MainActivity extends Activity {
             }
         }), chipLp());
         sheet.addView(actions);
+        dialog.setContentView(scrollSheet(sheet));
         dialog.show();
     }
 
@@ -5301,7 +5512,7 @@ public class MainActivity extends Activity {
     // ---------- 短时 ----------
 
     private void renderTimers(JSONObject root) {
-        subPageHead("短时提醒", "喝水、活动、护眼这类短期活动，一键开始");
+        subPageHead("快捷提醒", "喝水、活动、护眼这类短期活动，一键开始");
 
         // 2x2 preset cards
         LinearLayout row1 = new LinearLayout(this);
@@ -5323,7 +5534,7 @@ public class MainActivity extends Activity {
         List<JSONObject> timers = Store.sortedTimers(root);
         if (timers.isEmpty()) {
             content.addView(emptyCard(R.drawable.ic_timer,
-                    "还没有短时提醒", "比如设一个每小时提醒喝水，只在 9:00–18:00"));
+                    "还没有快捷提醒", "比如设一个每小时提醒喝水，只在 9:00–18:00"));
         } else {
             for (JSONObject t : timers) content.addView(timerCard(t));
         }
@@ -6208,6 +6419,14 @@ public class MainActivity extends Activity {
                         });
                     }
                 }));
+        appearance.addView(rowDivider());
+        appearance.addView(paramRow(settings, "字体大小", "fontScale", 100, 80, 120, 5, "%", 1));
+        appearance.addView(rowDivider());
+        appearance.addView(paramRow(settings, "界面密度（间距）", "density", 100, 85, 115, 5, "%", 1));
+        appearance.addView(rowDivider());
+        appearance.addView(paramRow(settings, "卡片圆角", "cornerRadius", 100, 50, 150, 10, "%", 1));
+        appearance.addView(rowDivider());
+        appearance.addView(paramRow(settings, "动画速度", "animSpeed", 100, 50, 200, 10, "%", 1));
         content.addView(appearance);
 
         // ---- 权限 ----
@@ -6428,7 +6647,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 2.3", new View.OnClickListener() {
+                "版本 2.5", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -6438,7 +6657,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v2.4", new View.OnClickListener() {
+                "v2.5", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -6446,7 +6665,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v2.4 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v2.5 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -6730,7 +6949,7 @@ public class MainActivity extends Activity {
                         onConfirm.run();
                     }
                 })));
-        dialog.show();
+        showSheet(dialog, sheet);
     }
 
     private void renderDevParams(final JSONObject root) {
@@ -6774,7 +6993,7 @@ public class MainActivity extends Activity {
 
         content.addView(sectionTitle("参数中心 · 显示与动画"));
         LinearLayout g4 = groupCard();
-        g4.addView(paramRow(settings, "字体缩放", "fontScale", 100, 85, 130, 5, "%", 1));
+        g4.addView(paramRow(settings, "字体缩放", "fontScale", 100, 80, 120, 5, "%", 1));
         g4.addView(rowDivider());
         g4.addView(paramRow(settings, "动画速度", "animSpeed", 100, 50, 200, 10, "%", 1));
         g4.addView(rowDivider());
@@ -6953,7 +7172,7 @@ public class MainActivity extends Activity {
                         render();
                     }
                 })));
-        dialog.show();
+        showSheet(dialog, sheet);
     }
 
     private View labelRow(final JSONObject settings, final String title,
@@ -6997,7 +7216,7 @@ public class MainActivity extends Activity {
                         render();
                     }
                 })));
-        dialog.show();
+        showSheet(dialog, sheet);
     }
 
     private void showDataUsageSheet(JSONObject root) {
@@ -7006,8 +7225,8 @@ public class MainActivity extends Activity {
         TextView t = tv("数据占用详情", 18, INK, true);
         t.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(t);
-        String[] names = {"规划", "历史", "短时提醒", "健康", "健身", "学习", "复盘",
-                "计时", "习惯", "记账", "倒数日", "快速记录"};
+        String[] names = {"规划", "历史", "快捷提醒", "健康", "健身", "学习", "复盘",
+                "计时", "习惯", "记账", "倒数日", "随手记"};
         String[] keys = {"plans", "history", "timers", "health", "workouts", "courses",
                 "diary", "timings", "habits", "expenses", "countdowns", "notes"};
         for (int i = 0; i < names.length; i++) {
@@ -7023,12 +7242,12 @@ public class MainActivity extends Activity {
                 + " KB · 全部本地存储", 14.5f, TEAL_DEEP, true);
         total.setPadding(dp(6), dp(10), dp(6), dp(4));
         sheet.addView(total);
-        dialog.show();
+        showSheet(dialog, sheet);
     }
 
     private void showResetModuleSheet() {
-        final String[] names = {"规划", "历史记录", "短时提醒", "健康记录", "健身记录",
-                "学习课程", "每日复盘", "行为计时", "习惯打卡", "记账", "倒数日", "快速记录"};
+        final String[] names = {"规划", "历史记录", "快捷提醒", "健康记录", "健身记录",
+                "学习课程", "每日复盘", "行为计时", "习惯打卡", "记账", "倒数日", "随手记"};
         final String[] keys = {"plans", "history", "timers", "health", "workouts", "courses",
                 "diary", "timings", "habits", "expenses", "countdowns", "notes"};
         showChoiceSheet("重置哪个模块？清空后不可恢复", names, -1, new ChoiceCallback() {
@@ -7354,13 +7573,14 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v2.5", "修复文库点诗词打不开（详情弹窗为空，同类四个弹窗一并修）；每日一句点按打开完整诗词；搜一句诗/片段（不带标点也行）就能找到诗名与全文；去掉右上角冗余搜索按钮；字号整体下调协调，字体大小/界面密度/卡片圆角/动画速度在普通设置里就能调；分区导航：侧边栏顶部选分区（规划/记录/文学/工具），底部栏切换为该分区子模块（规划保留中间新建大圆，记录常用4个+更多，文学诗词/哲思/典故/古文/金句，工具设置/参数/工具/更新记录），切换带动画、高亮清楚、返回先回分区首页再回规划；周复盘归记录、快捷提醒归规划；短时提醒改名快捷提醒、快速记录改名随手记；诗词文库扩到214首、哲思176句、成语303条、古文67篇、金句105句，全部内置不用联网。"},
                 {"v2.4", "今日页按参考工作台临摹重做：英雄卡去掉装饰圆环，改为紧凑渐变卡（顶部时段·分类、大标题、还剩时长+白色完成胶囊、接下来两条、底部时间轴）；全部完成时改为紧凑卡，不再占满大半屏；日期标题加大、分段页签选中态改白底、清单与周条间距收紧；新增诗词模块：每日一句不重复（时令+星期选句）、唐诗宋词文库133首全文含注释赏析、名句144句，分类/搜索/收藏/历史；新增文学模块：每日哲思116句不重复、典故成语223条、古文精选47篇、名著金句65句，搜索/收藏/分享。"},
                 {"v2.3", "合并为单一版本，不再分普通版/开发者版；开发者参数中心与开发者工具改为隐藏入口：在设置「关于」里连点版本号 7 次开启开发者模式，入口出现在设置顶部，可在开发者工具里关闭。参数与数据全部保留。"},
                 {"v2.2", "今日安排完成/跳过保留显示（打勾灰显）；修复新建仅一次规划不显示；行为计时加「记一次」打点，取消需确认且记录保留；开发者版应用名统一为青悠记，设置顶部参数中心/开发者工具入口卡；英雄卡美工重做；前台提醒改顶部可关闭横幅，多个提醒排队逐条处理；新增 GitHub 私有仓库同步（默认关闭，Token 不进备份，冲突保留副本让你选）。"},
                 {"v2.1", "提醒按钮改名：现在去做 / 晚点提醒我 / 今天跳过，状态统一为已完成/已跳过/待处理；修复新建规划保存后立即在今日安排显示，周日期条原地切换那一天的安排（不跳日历）；新增开发者版（与普通版同名青悠记、包名不同可共存）：设置参数中心开放全部可调值（晚点/提前间隔、番茄、健康目标、字体/动画、热力图周数等）与按钮文案自定义、数据占用/重置模块等开发者选项。普通版设置保持简洁、参数用默认值。"},
-                {"v2.0", "参考多款个人工作台/Life OS 工具新增六个独立模块（侧边栏进入）：习惯打卡（连续天数+12周热力图）、番茄专注（专注/休息自动轮换，记入行为统计）、记账（分类/月预算/收支汇总）、倒数日（可置顶到今日）、快速记录（想法暂存转规划）、周复盘（本周洞察汇总）。灵感来源：karim-coder/life-os、lifeos-app/lifeos、NeumanOS、SELF_OS、CountdownTodo、TodoFlow 等开源项目（仅借鉴功能思路，未使用其代码）。"},
+                {"v2.0", "参考多款个人工作台/Life OS 工具新增六个独立模块（侧边栏进入）：习惯打卡（连续天数+12周热力图）、番茄专注（专注/休息自动轮换，记入行为统计）、记账（分类/月预算/收支汇总）、倒数日（可置顶到今日）、随手记（想法暂存转规划）、周复盘（本周洞察汇总）。灵感来源：karim-coder/life-os、lifeos-app/lifeos、NeumanOS、SELF_OS、CountdownTodo、TodoFlow 等开源项目（仅借鉴功能思路，未使用其代码）。"},
                 {"v1.9", "导航重做：左上角菜单按钮（或左边缘右滑）打开侧边栏，规划/记录/工具分组，每个功能独立入口；底部回到今日/日历/新建/短时/设置，不再把功能堆在一个模块里。"},
-                {"v1.8", "底部「短时」换成「工作台」：行为计时、健康、健身、学习、复盘、短时提醒集中在一个入口页，再也不用找。"},
+                {"v1.8", "底部「短时」换成「工作台」：行为计时、健康、健身、学习、复盘、快捷提醒集中在一个入口页，再也不用找。"},
                 {"v1.7", "工作台进驻：今日页概览、健康/健身/学习/每日复盘；新增行为计时器（正计时+倒计时，结束确认保存，按行为统计时长）；全部本地，无需电脑同步。"},
                 {"v1.6", "年月选择改分页式，打开即见当前年；全站点击切换动画；深色配色与间距再打磨。"},
                 {"v1.5", "年份选择居中当前年、分区更清晰；卡片按钮等高单行；页面切换与卡片入场动画；深色配色更干净。"},
@@ -7368,7 +7588,7 @@ public class MainActivity extends Activity {
                 {"v1.3", "日期/时间改现代底部面板，年份 2000–2100；新建默认 5 分钟后；重复预设+自定义；点击反馈。"},
                 {"v1.2", "今日 5 条规则；日历快速年月切换；弹窗做/晚点做/今日不做，状态可改；设置扩充。"},
                 {"v1.1", "现代风格改版。"},
-                {"v1.0", "首版：规划、弹窗提醒、短时提醒、日历统计、桌面组件、本地备份。"},
+                {"v1.0", "首版：规划、弹窗提醒、快捷提醒、日历统计、桌面组件、本地备份。"},
         };
         for (String[] e : entries) {
             TextView t = tv(e[0] + "　" + e[1], 14, INK, false);
@@ -7394,7 +7614,7 @@ public class MainActivity extends Activity {
                 "设置「数据同步」可开启 GitHub 私有仓库同步（默认关）：填用户名、仓库、Token 后手动或自动同步，冲突时保留副本让你选。",
                 "到点弹窗并震动，需要你手动选「现在去做 / 晚点提醒我 / 今天跳过」；之后补做了也能回 App 改状态，统计会同步。",
                 "日历页左右滑动切换月份，点年月快速跳转到任意年份月份。",
-                "点左上角菜单按钮（或从屏幕左边缘右滑）打开侧边栏：今日规划、日历统计、全部规划、行为计时、健康、健身、学习、每日复盘、短时提醒、设置都在里面。",
+                "点左上角菜单按钮（或从屏幕左边缘右滑）打开侧边栏：今日规划、日历统计、全部规划、行为计时、健康、健身、学习、每日复盘、快捷提醒、设置都在里面。",
                 "规划可同步到系统日历，也可分享到钉钉、微信。",
                 "桌面长按空白处添加「青悠记」小组件，看下一条规划。",
                 "今日页有概览摘要；所有记录都在本地并随备份一起导出。",
@@ -7663,7 +7883,7 @@ public class MainActivity extends Activity {
         JSONArray timersOut = new JSONArray();
         JSONArray timersIn = parsed.optJSONArray("timers");
         if (timersIn != null) {
-            if (timersIn.length() > 1000) throw new Exception("短时提醒数量异常");
+            if (timersIn.length() > 1000) throw new Exception("快捷提醒数量异常");
             for (int i = 0; i < timersIn.length(); i++) {
                 JSONObject in = timersIn.optJSONObject(i);
                 if (in == null) continue;
@@ -7673,7 +7893,7 @@ public class MainActivity extends Activity {
                 String id = cap(in.optString("id"), 64);
                 out.put("id", id.isEmpty() ? Store.newId() : id);
                 String title = cap(in.optString("title"), 200);
-                out.put("title", title.isEmpty() ? "短时提醒" : title);
+                out.put("title", title.isEmpty() ? "快捷提醒" : title);
                 out.put("triggerAt", trigger);
                 out.put("intervalMinutes", clamp(in.optInt("intervalMinutes", 0), 0, 10080));
                 out.put("windowStartMin", clamp(in.optInt("windowStartMin", 540), 0, 1439));
@@ -7997,7 +8217,7 @@ public class MainActivity extends Activity {
             settingsOut.put("waterGoal", clamp(settingsIn.optInt("waterGoal", 8), 1, 20));
             settingsOut.put("sleepGoalX10", clamp(settingsIn.optInt("sleepGoalX10", 75), 40, 120));
             settingsOut.put("stepsGoal", clamp(settingsIn.optInt("stepsGoal", 8000), 1000, 30000));
-            settingsOut.put("fontScale", clamp(settingsIn.optInt("fontScale", 100), 85, 130));
+            settingsOut.put("fontScale", clamp(settingsIn.optInt("fontScale", 100), 80, 120));
             settingsOut.put("animSpeed", clamp(settingsIn.optInt("animSpeed", 100), 50, 200));
             settingsOut.put("heatmapWeeks", clamp(settingsIn.optInt("heatmapWeeks", 12), 4, 26));
             settingsOut.put("widgetRefreshMin", clamp(settingsIn.optInt("widgetRefreshMin", 30), 5, 240));
@@ -8782,7 +9002,7 @@ public class MainActivity extends Activity {
         final Dialog dialog = bottomSheet();
         LinearLayout sheet = sheetLayout(dialog);
 
-        TextView title = tv("短时提醒", 19, INK, true);
+        TextView title = tv("快捷提醒", 19, INK, true);
         title.setPadding(dp(4), dp(2), dp(4), dp(14));
         sheet.addView(title);
 
@@ -8976,7 +9196,7 @@ public class MainActivity extends Activity {
         startBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 String title = titleInput.getText().toString().trim();
-                if (title.isEmpty()) title = "短时提醒";
+                if (title.isEmpty()) title = "快捷提醒";
                 int minutes = selMinutes[0];
                 String custom = customInput.getText().toString().trim();
                 if (!custom.isEmpty()) {
@@ -10213,21 +10433,22 @@ public class MainActivity extends Activity {
     // ---------- small UI helpers ----------
 
     private int dp(int value) {
-        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+        float scale = (value == 8 || value == 12 || value == 16 || value == 20 || value == 24)
+                ? densityPct / 100f : 1f;
+        return (int) (value * scale * getResources().getDisplayMetrics().density + 0.5f);
     }
 
     /** Type scale (4 tiers): Display 28 / Title 20 / Body 16 / Caption 13.
      *  Requests snap to the nearest tier so pages never drift into
      *  near-duplicate sizes. The timer clock (>=40) is the one exception. */
     private float typeTier(float sizeSp) {
-        if (sizeSp >= 40) return sizeSp;
-        if (sizeSp >= 32) return 32f;
-        if (sizeSp >= 29) return 30f;
-        if (sizeSp >= 24) return 28f;
-        if (sizeSp >= 21) return 22f;
-        if (sizeSp >= 18) return 20f;
-        if (sizeSp >= 14.5f) return 16f;
-        return 13f;
+        // Designer type scale (v2.5): Display24/Title18/Body15/Caption12.5/Micro11
+        if (sizeSp >= 40) return 48f;
+        if (sizeSp >= 23) return 24f;
+        if (sizeSp >= 17.5f) return 18f;
+        if (sizeSp >= 13.5f) return 15f;
+        if (sizeSp >= 12f) return 12.5f;
+        return 11f;
     }
 
     private TextView tv(String text, float sizeSp, int color, boolean bold) {
@@ -10260,7 +10481,7 @@ public class MainActivity extends Activity {
     private GradientDrawable rounded(int fill, int radiusPx, int strokeColor) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill);
-        d.setCornerRadius(radiusPx);
+        d.setCornerRadius(radiusPx * cornerPct / 100f);
         if (strokeColor != 0) d.setStroke(Math.max(1, dp(1)), strokeColor);
         return d;
     }
@@ -10268,7 +10489,7 @@ public class MainActivity extends Activity {
     private GradientDrawable gradient(int start, int end, int radiusPx) {
         GradientDrawable d = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR, new int[]{start, end});
-        d.setCornerRadius(radiusPx);
+        d.setCornerRadius(radiusPx * cornerPct / 100f);
         return d;
     }
 

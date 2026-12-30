@@ -60,7 +60,7 @@ public class WidgetProvider extends AppWidgetProvider {
             views.setTextViewText(R.id.widget_next, "暂无规划，点开添加");
         }
         String sub = "今日待办 " + todayCount + " 条";
-        if (!timers.isEmpty()) sub += " · 短时提醒 " + timers.size() + " 个";
+        if (!timers.isEmpty()) sub += " · 快捷提醒 " + timers.size() + " 个";
         views.setTextViewText(R.id.widget_sub, sub);
 
         Intent open = new Intent(ctx, MainActivity.class);

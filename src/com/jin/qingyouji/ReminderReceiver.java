@@ -57,8 +57,8 @@ public class ReminderReceiver extends BroadcastReceiver {
         } else if ("timer".equals(type)) {
             JSONObject t = Store.findTimer(root, id);
             if (t == null || Store.isSkippedState(t)) return;
-            title = "⏰ " + t.optString("title", "短时提醒");
-            body = "时间到了：" + t.optString("title", "短时提醒")
+            title = "⏰ " + t.optString("title", "快捷提醒");
+            body = "时间到了：" + t.optString("title", "快捷提醒")
                     + (t.optInt("intervalMinutes", 0) > 0
                     ? "（每" + t.optInt("intervalMinutes") + "分钟重复）" : "");
         } else {
