@@ -2221,18 +2221,39 @@ public class MainActivity extends Activity {
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            TextView num = tv(values[i] > 0 ? String.valueOf(values[i]) : "", 11, MUTED, true);
+            boolean last = i == values.length - 1;
+            TextView num = tv(values[i] > 0 ? String.valueOf(values[i]) : "",
+                    11, last ? TEAL_DEEP : MUTED, last);
             num.setGravity(Gravity.CENTER);
             col.addView(num);
+            // track + gradient fill: zero shows only the faint track
+            FrameLayout track = new FrameLayout(this);
+            track.setBackground(rounded(darkMode ? 0xFF2A2A2E : 0xFFE8F4F3, dp(7), 0));
+            int trackH = dp(56);
             View bar = new View(this);
-            int h = dp(6) + (int) (dp(44) * (values[i] / (float) max));
-            bar.setBackground(rounded(i == values.length - 1 ? TEAL : accentAlpha(0x66),
-                    dp(5), 0));
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(18), h);
-            blp.setMargins(0, dp(4), 0, dp(6));
-            blp.gravity = Gravity.CENTER_HORIZONTAL;
-            col.addView(bar, blp);
-            TextView lab = tv(labels[i], 11, FAINT, false);
+            int h = values[i] == 0 ? 0
+                    : Math.max(dp(10), (int) (trackH * (values[i] / (float) max)));
+            GradientDrawable fill = new GradientDrawable(
+                    GradientDrawable.Orientation.BOTTOM_TOP,
+                    last ? new int[]{ACCENT_A, ACCENT_B}
+                            : new int[]{accentAlpha(0x8C), accentAlpha(0xC7)});
+            fill.setCornerRadius(dp(7));
+            bar.setBackground(fill);
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(20), h);
+            blp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            track.addView(bar, blp);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(20), trackH);
+            tlp.setMargins(0, dp(4), 0, dp(6));
+            tlp.gravity = Gravity.CENTER_HORIZONTAL;
+            col.addView(track, tlp);
+            if (dur(1) > 0 && h > 0) {
+                bar.setPivotY(h);
+                bar.setScaleY(0f);
+                bar.animate().scaleY(1f).setDuration(dur(520))
+                        .setStartDelay(dur(i * 45))
+                        .setInterpolator(appleEase()).start();
+            }
+            TextView lab = tv(labels[i], 11, last ? TEAL_DEEP : FAINT, last);
             lab.setGravity(Gravity.CENTER);
             col.addView(lab);
             wrap.addView(col, new LinearLayout.LayoutParams(0,
@@ -2435,14 +2456,12 @@ public class MainActivity extends Activity {
         e.setSingleLine(true);
         e.setInputType(InputType.TYPE_CLASS_NUMBER
                 | (decimal ? InputType.TYPE_NUMBER_FLAG_DECIMAL : 0));
-        e.setPadding(dp(14), dp(11), dp(14), dp(11));
         return e;
     }
 
     private EditText textInput(String hint, String value) {
         EditText e = modernInput(hint, value, 16, false);
         e.setSingleLine(true);
-        e.setPadding(dp(14), dp(11), dp(14), dp(11));
         return e;
     }
 
@@ -3262,7 +3281,7 @@ public class MainActivity extends Activity {
         form.addView(formLabel("一句话复盘"));
         final EditText textIn = modernInput("今天最重要的一件事是…",
                 today == null ? "" : today.optString("text"), 16, false);
-        textIn.setPadding(dp(14), dp(12), dp(14), dp(12));
+        
         textIn.setMinLines(2);
         form.addView(textIn);
         form.addView(btnRow(pillButton(R.drawable.ic_check, "保存今天的复盘", true,
@@ -4727,7 +4746,7 @@ public class MainActivity extends Activity {
         form.addView(formLabel("记一个想法"));
         final EditText textIn = modernInput("如 周末去爬山 / 给小说加个伏笔…",
                 "", 16, false);
-        textIn.setPadding(dp(14), dp(12), dp(14), dp(12));
+        
         textIn.setMinLines(2);
         form.addView(textIn);
         form.addView(btnRow(pillButton(R.drawable.ic_plus, "存下来", true,
@@ -5682,14 +5701,15 @@ public class MainActivity extends Activity {
         searchBox.addView(searchIcon, new LinearLayout.LayoutParams(dp(19), dp(19)));
         final EditText searchInput = new EditText(this);
         searchInput.setHint("搜索规划");
-        searchInput.setHintTextColor(MUTED);
+        searchInput.setHintTextColor(darkMode ? 0xFFAEAEB2 : 0xFF8E8E93);
         searchInput.setText(allQuery);
         searchInput.setTextSize(15 * fontScalePct / 100f);
         searchInput.setMinHeight(dp(48));
         searchInput.setTextColor(INK);
         searchInput.setBackground(null);
         searchInput.setSingleLine(true);
-        searchInput.setPadding(dp(10), dp(10), 0, dp(10));
+        searchInput.setPadding(dp(12), dp(10), dp(8), dp(10));
+        styleInputHint(searchInput, 15, false);
         searchBox.addView(searchInput, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         searchBox.setOnClickListener(new View.OnClickListener() {
@@ -8230,7 +8250,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 4.6", new View.OnClickListener() {
+                "版本 4.7", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -8240,7 +8260,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v4.6", new View.OnClickListener() {
+                "v4.7", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -8248,7 +8268,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v4.6 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v4.7 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -8276,7 +8296,7 @@ public class MainActivity extends Activity {
             input.setInputType(InputType.TYPE_CLASS_TEXT
                     | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         }
-        input.setPadding(dp(16), dp(13), dp(16), dp(13));
+        
         sheet.addView(input);
         sheet.addView(btnRow(
                 pillButton(0, "取消", false, new View.OnClickListener() {
@@ -9203,6 +9223,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v4.7", "修输入框占位符又粗又大、光标压字：占位符改正常字重浅灰，输入后才变正文样式，光标改青色细条。加好看组件：全 App 统一内置思源黑体、空状态插画、柱状图渐变轨道加生长动画。包变大是字体资源，正常 App 大小。"},
                 {"v4.6", "组件统一美化：输入框聚焦青边、滑杆/开关/进度条渐变、空状态光晕插画、玻璃提示、弹窗圆角加大；设置数据页显示本地占用大小和记录条数，纯文本不占空间。"},
                 {"v4.5", "界面大升级：悬浮玻璃底栏、青色氛围背景、卡片分层阴影、英雄卡加深加光晕；完成打勾有弹出动画，数字会滚动，新建按钮会旋转。"},
                 {"v4.4", "规划模块重构：日历顶栏一行式，点标题跳转日期；桌面小组件 2×1 到 4×4 六种尺寸，内容随大小变化；诗词文学用内置宋体。"},
@@ -10777,7 +10798,7 @@ public class MainActivity extends Activity {
         dot.setBackground(dd);
         row.addView(dot, new LinearLayout.LayoutParams(dp(20), dp(20)));
         final EditText input = modernInput("子任务内容", value, 15, false);
-        input.setPadding(dp(12), dp(8), dp(8), dp(8));
+        input.setPadding(dp(14), dp(10), dp(10), dp(10));
         row.addView(input, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         FrameLayout remove = new FrameLayout(this);
@@ -10817,7 +10838,7 @@ public class MainActivity extends Activity {
         sheet.addView(formLabel("提醒内容"));
         final EditText titleInput = modernInput("如：喝水 / 起来活动",
                 presetTitle == null ? "" : presetTitle, 16, true);
-        titleInput.setPadding(dp(16), dp(14), dp(16), dp(14));
+        
         sheet.addView(titleInput);
 
         sheet.addView(formLabel("多久后提醒"));
@@ -10830,7 +10851,7 @@ public class MainActivity extends Activity {
                 presetMinutes > 0 && !containsInt(minuteOptions, presetMinutes)
                         ? String.valueOf(presetMinutes) : "", 15, false);
         customInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        customInput.setPadding(dp(16), dp(13), dp(16), dp(13));
+        
         for (int i = 0; i < minuteOptions.length; i++) {
             final int value = minuteOptions[i];
             TextView chip = selectChip(minuteLabels[i], value == selMinutes[0]);
@@ -12039,7 +12060,7 @@ public class MainActivity extends Activity {
         daysValue.setPadding(0, 0, 0, 0);
         final EditText daysInput = modernInput("自定义天数，如 10", "", 15, false);
         daysInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        daysInput.setPadding(dp(16), dp(13), dp(16), dp(13));
+        
         final List<TextView> dayChips = new ArrayList<>();
         final int[] dayOptions = {6, 7, 10, 14, 30};
         final Runnable refreshDays = new Runnable() {
@@ -12416,8 +12437,7 @@ public class MainActivity extends Activity {
         t.setText(text);
         t.setTextSize(typeTier(sizeSp) * fontScalePct / 100f);
         t.setTextColor(color);
-        t.setTypeface(bold ? Typeface.create("sans-serif-medium", Typeface.BOLD)
-                : Typeface.DEFAULT);
+        applySans(t, bold);
         if (sizeSp >= 20) t.setLetterSpacing(-0.015f); // SF Display tracking
         t.setFontFeatureSettings("tnum"); // tabular figures: timers don't jitter
         t.setPadding(0, dp(2), 0, dp(2));
@@ -12601,7 +12621,25 @@ public class MainActivity extends Activity {
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, null);
     }
 
-    private static Typeface serifRegular, serifBold;
+    private static Typeface serifRegular, serifBold, sansRegular, sansBold;
+    /** Bundled Noto Sans CJK SC subset (OFL, GB2312+source chars): one
+     *  consistent UI typeface on every phone instead of OEM defaults. */
+    private void applySans(TextView t, boolean bold) {
+        try {
+            if (bold) {
+                if (sansBold == null)
+                    sansBold = getResources().getFont(R.font.qingyou_sans_bold);
+                t.setTypeface(sansBold);
+            } else {
+                if (sansRegular == null)
+                    sansRegular = getResources().getFont(R.font.qingyou_sans);
+                t.setTypeface(sansRegular);
+            }
+        } catch (Exception ignored) {
+            t.setTypeface(bold ? Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    : Typeface.DEFAULT);
+        }
+    }
     /** Bundled Noto Serif CJK SC subset (OFL) for poetry/literature. */
     private void applySerif(TextView t, boolean bold) {
         try {
@@ -12656,7 +12694,21 @@ public class MainActivity extends Activity {
     private View emptyCard(int iconRes, String title, String sub) {
         LinearLayout card = cardLayout();
         card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setPadding(dp(20), dp(20), dp(20), dp(18));
+        card.setPadding(dp(20), dp(16), dp(20), dp(18));
+        int[] illus = {R.drawable.illus_empty_leaf, R.drawable.illus_empty_dawn,
+                R.drawable.illus_empty_mist};
+        ImageView art = new ImageView(this);
+        art.setImageResource(illus[Math.abs(title.hashCode()) % illus.length]);
+        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        GradientDrawable clip = new GradientDrawable();
+        clip.setColor(Color.WHITE); clip.setCornerRadius(dp(16));
+        art.setBackground(clip);
+        art.setClipToOutline(true);
+        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(104));
+        artLp.setMargins(0, 0, 0, dp(4));
+        card.addView(art, artLp);
         FrameLayout iconWrap = new FrameLayout(this);
         iconWrap.setBackground(new Drawable() {
             @Override public void draw(Canvas canvas) {
@@ -12781,25 +12833,57 @@ public class MainActivity extends Activity {
         return v;
     }
 
+    /** Hint must never inherit the field's bold/large text style (v4.7 fix:
+     *  plan-title placeholder rendered bold 17sp with cursor over text).
+     *  Empty field = normal weight, capped size, light gray; typed text
+     *  switches to the field's real size/weight. */
+    private void styleInputHint(final EditText e, final float sizeSp,
+                                final boolean bold) {
+        Runnable apply = new Runnable() {
+            @Override public void run() {
+                boolean empty = e.getText() == null || e.getText().length() == 0;
+                if (empty) {
+                    e.setTypeface(Typeface.DEFAULT);
+                    e.setTextSize(Math.min(sizeSp, 15f) * fontScalePct / 100f);
+                } else {
+                    e.setTypeface(bold
+                            ? Typeface.create("sans-serif-medium", Typeface.BOLD)
+                            : Typeface.DEFAULT);
+                    e.setTextSize(sizeSp * fontScalePct / 100f);
+                }
+            }
+        };
+        apply.run();
+        e.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) { apply.run(); }
+        });
+    }
+
     private EditText modernInput(String hint, String value, float sizeSp, boolean bold) {
         EditText e = new EditText(this);
         e.setHint(hint);
-        e.setHintTextColor(MUTED);
+        e.setHintTextColor(darkMode ? 0xFFAEAEB2 : 0xFF8E8E93);
         e.setText(value == null ? "" : value);
-        e.setTextSize(sizeSp * fontScalePct / 100f);
-        e.setMinHeight(dp(48));
+        e.setMinHeight(dp(52));
         e.setFontFeatureSettings("tnum");
         e.setTextColor(INK);
-        if (bold) e.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         e.setBackground(inputBg(false));
-        e.setPadding(dp(14), dp(11), dp(14), dp(11));
+        e.setPadding(dp(18), dp(12), dp(16), dp(12));
         e.setSingleLine(false);
+        styleInputHint(e, sizeSp, bold);
+        if (Build.VERSION.SDK_INT >= 29) {
+            GradientDrawable cursor = new GradientDrawable();
+            cursor.setColor(TEAL);
+            cursor.setCornerRadius(dp(1));
+            cursor.setSize(Math.max(2, dp(2)), dp(20));
+            e.setTextCursorDrawable(cursor);
+        }
         e.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override public void onFocusChange(View v, boolean hasFocus) {
                 v.setBackground(inputBg(hasFocus));
-                v.animate().scaleX(hasFocus ? 1.01f : 1f)
-                        .scaleY(hasFocus ? 1.01f : 1f)
-                        .setDuration(dur(160)).setInterpolator(appleEase()).start();
+                // border color only: scaling magnified placeholder text
             }
         });
         return e;

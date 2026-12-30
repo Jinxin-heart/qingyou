@@ -4,3 +4,6 @@
 - 小组件预览图与背景材质：本项目 tools/make_widget_previews.py、
   tools/make_widget_bg.py 程序生成，无第三方素材。
 - 图标：项目内矢量 drawable 与 tools/make_icon.py 生成。
+- 内置黑体：Noto Sans CJK SC 子集（GB2312 常用字+源码字），SIL Open Font
+  License 1.1，由 tools/subset_sans.py 生成，存 res/font/，作全 App UI 字体。
+- 空状态插画：tools/make_illustrations.py 原创程序生成，无第三方素材。
