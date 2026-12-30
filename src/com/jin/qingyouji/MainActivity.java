@@ -547,7 +547,7 @@ public class MainActivity extends Activity {
         final int heroSub = darkMode ? 0xE6FFFFFF : 0xFF2B2B2E;
 
         TextView greet = (TextView) findTagged(region, "todayGreet");
-        if (greet != null) greet.setText(greeting() + "，jin"
+        if (greet != null) greet.setText(greeting() + "，" + Store.displayName(Store.settings(root))
                 + (todayPendingCount == 0 && overdueCount == 0
                         ? " · 今天没有待办"
                         : " · 今天还有 " + todayPendingCount + " 件事"
@@ -1746,7 +1746,7 @@ public class MainActivity extends Activity {
         LinearLayout region = new LinearLayout(this);
         region.setOrientation(LinearLayout.VERTICAL);
         region.setTag("todayRegion");
-        String subText = greeting() + "，jin"
+        String subText = greeting() + "，" + Store.displayName(Store.settings(root))
                 + (todayPendingCount == 0 && overdueCount == 0 ? " · 今天没有待办"
                         : " · 今天还有 " + todayPendingCount + " 件事"
                         + (overdueCount > 0 ? " · 还没做 " + overdueCount : ""));
@@ -9292,6 +9292,12 @@ applySans(meta, overdue);
             content.addView(devCard);
         }
 
+        // ---- 个人 ----
+        content.addView(sectionTitle("个人"));
+        LinearLayout personal = groupCard();
+        personal.addView(labelRow(settings, "称呼", "displayName", "jin"));
+        content.addView(personal);
+
         // ---- 提醒 ----
         content.addView(sectionTitle("提醒"));
         LinearLayout remind = groupCard();
@@ -9720,7 +9726,7 @@ applySans(meta, overdue);
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 6.2", new View.OnClickListener() {
+                "版本 6.3", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -9730,7 +9736,7 @@ applySans(meta, overdue);
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v6.2", new View.OnClickListener() {
+                "v6.3", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -9738,7 +9744,7 @@ applySans(meta, overdue);
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v6.2 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v6.3 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -10309,7 +10315,8 @@ applySans(meta, overdue);
                     @Override public void onClick(View v) {
                         String text = input.getText().toString().trim();
                         if (text.isEmpty()) text = def;
-                        if (text.length() > 8) text = text.substring(0, 8);
+                        int capLen = "displayName".equals(key) ? 12 : 8;
+                        if (text.length() > capLen) text = text.substring(0, capLen);
                         saveSetting(key, text);
                         dialog.dismiss();
                         toast("已保存");
@@ -10693,6 +10700,7 @@ applySans(meta, overdue);
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v6.3", "称呼可以自定义了：设置「个人」里改，默认 jin，今日问候语跟着变，备份也会带上。"},
                 {"v6.2", "启动画面改好：浅青背景、图标居中、底部有青悠记名字，不再一圈黑边。"},
                 {"v6.1", "规划卡右上角三点改正常图标，不再散成几个点；标签太多时自动换行，不再被卡片边缘切掉一半。英雄卡保持没框。"},
                 {"v6.0", "「接下来」去掉白框，改回没框：接下来的任务直接是列表行，用分隔线分开，没有白底和边框，贴着英雄卡背景。完成仍原地变状态不闪。"},
@@ -11412,6 +11420,7 @@ applySans(meta, overdue);
             settingsOut.put("widgetRefreshMin", clamp(settingsIn.optInt("widgetRefreshMin", 30), 5, 240));
             settingsOut.put("backupRemindDays", clamp(settingsIn.optInt("backupRemindDays", 30), 0, 365));
             settingsOut.put("testDelaySec", clamp(settingsIn.optInt("testDelaySec", 10), 3, 600));
+            settingsOut.put("displayName", cap(settingsIn.optString("displayName", "jin"), 12));
             settingsOut.put("labelDo", cap(settingsIn.optString("labelDo", "现在去做"), 8));
             settingsOut.put("labelSnooze", cap(settingsIn.optString("labelSnooze", "晚点提醒我"), 8));
             settingsOut.put("labelSkip", cap(settingsIn.optString("labelSkip", "今天跳过"), 8));

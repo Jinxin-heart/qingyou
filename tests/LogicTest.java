@@ -78,6 +78,14 @@ public class LogicTest {
         check("settings popup default on", Store.popupOn(s));
         check("settings snooze default", Store.snoozeMinutes(s) == 30);
         check("settings weekStart default Mon", Store.weekStart(s) == 1);
+        check("displayName default jin", "jin".equals(Store.displayName(s)));
+        check("displayName null jin", "jin".equals(Store.displayName(null)));
+        check("displayName custom", "小青".equals(Store.displayName(
+                new JSONObject().put("displayName", " 小青 "))));
+        check("displayName blank jin", "jin".equals(Store.displayName(
+                new JSONObject().put("displayName", "  "))));
+        check("displayName capped 12", Store.displayName(
+                new JSONObject().put("displayName", "123456789012345")).length() == 12);
         check("accent default 0", Store.accentIndex(s) == 0);
         // sorted plans by due
         JSONObject r2 = new JSONObject(); JSONArray ps = new JSONArray();

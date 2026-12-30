@@ -189,6 +189,14 @@ public final class Store {
         return Math.max(min, Math.min(max, v));
     }
 
+    /** Greeting display name (v6.3): default jin, user-customizable
+     *  in Settings, persisted in settings so backup/sync carry it. */
+    public static String displayName(JSONObject s) {
+        String v = s == null ? "" : s.optString("displayName", "").trim();
+        if (v.isEmpty()) return "jin";
+        return v.length() > 12 ? v.substring(0, 12) : v;
+    }
+
     public static String labelDo(JSONObject s) {
         String v = s == null ? "" : s.optString("labelDo", "").trim();
         return v.isEmpty() ? "现在去做" : v;
