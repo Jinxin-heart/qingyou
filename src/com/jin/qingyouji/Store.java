@@ -349,7 +349,14 @@ public final class Store {
             }
         }
         sortEntries(out);
-        out.addAll(scheduleEntriesOnDay(root, startToday));
+        java.util.Set<String> overdueIds = new HashSet<>();
+        for (JSONObject e : out) overdueIds.add(e.optString("planId"));
+        for (JSONObject e : scheduleEntriesOnDay(root, startToday)) {
+            // daily-repeat overdue plan: one row only, not overdue+today double
+            if (ST_PENDING.equals(e.optString("status"))
+                    && overdueIds.contains(e.optString("planId"))) continue;
+            out.add(e);
+        }
         if (out.size() < focusCount) {
             long endToday = startToday + 24L * 3600 * 1000;
             List<JSONObject> upcoming = new ArrayList<>();

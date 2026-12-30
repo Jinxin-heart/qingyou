@@ -1,4 +1,6 @@
 import com.jin.qingyouji.Store;
+import com.jin.qingyouji.Poems;
+import com.jin.qingyouji.Literature;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.Calendar;
@@ -290,6 +292,57 @@ public class LogicTest {
                 Store.devUnlocked(new JSONObject().put("devUnlocked", true)));
         check("dev relocked when cleared",
                 !Store.devUnlocked(new JSONObject().put("devUnlocked", false)));
+        // poetry (v2.4): daily no-repeat, season/mood, search/category
+        check("poem library 200+ entries", Poems.POEMS.length + Poems.LIBRARY.length >= 200);
+        java.util.Set<String> pushed = new java.util.HashSet<>();
+        boolean noRepeat = true;
+        long base = Store.startOfDay(System.currentTimeMillis());
+        for (int i = 0; i < 60; i++) {
+            String[] pm = Poems.pickDaily(base + i * 24L * 3600 * 1000, pushed, 0);
+            if (pushed.contains(pm[0])) noRepeat = false;
+            pushed.add(pm[0]);
+        }
+        check("poem daily no repeat 60d", noRepeat && pushed.size() == 60);
+        check("poem same day fixed", Poems.pickDaily(base, new java.util.HashSet<String>(), 0)[0]
+                .equals(Poems.pickDaily(base + 3600000, new java.util.HashSet<String>(), 0)[0]));
+        java.util.Calendar dec = java.util.Calendar.getInstance();
+        dec.set(2026, 11, 30);
+        check("poem season winter", "冬".equals(Poems.seasonOf(dec.getTimeInMillis())));
+        boolean seasonOk = true;
+        for (String[] pm : Poems.candidates(dec.getTimeInMillis())) {
+            if (!pm[3].equals("冬") && !pm[3].equals("通")) seasonOk = false;
+        }
+        check("poem candidates season match", seasonOk);
+        check("poem search author", Poems.searchLibrary("李白", "", "").size() >= 5);
+        check("poem search line", Poems.searchLibrary("明月", "", "").size() >= 3);
+        check("poem category tang", Poems.searchLibrary("", "唐诗", "").size() >= 50);
+        check("poem category song", Poems.searchLibrary("", "宋词", "").size() >= 30);
+        check("poem theme shanshui", Poems.searchLibrary("", "", "山水").size() >= 20);
+        check("poem library by title", Poems.libraryByTitle("静夜思") != null);
+
+        // literature (v2.4): counts + daily no-repeat
+        check("philo 100+", Literature.PHILO.length >= 100);
+        check("idioms 100+", Literature.IDIOMS.length >= 100);
+        check("classics 40+", Literature.CLASSICS.length >= 40);
+        check("quotes 60+", Literature.QUOTES.length >= 60);
+        java.util.List<Integer> lp = new java.util.ArrayList<>();
+        java.util.Set<Integer> lseen = new java.util.HashSet<>();
+        boolean litNoRepeat = true;
+        for (int i = 0; i < 90; i++) {
+            int idx = Literature.dailyIndex(Literature.PHILO.length, lp, 2026000L + i);
+            if (lseen.contains(idx)) litNoRepeat = false;
+            lseen.add(idx); lp.add(idx);
+        }
+        check("philo daily no repeat 90d", litNoRepeat);
+        check("lit daily same seed fixed",
+                Literature.dailyIndex(100, new java.util.ArrayList<Integer>(), 42)
+                == Literature.dailyIndex(100, new java.util.ArrayList<Integer>(), 42));
+        boolean idiomFields = true;
+        for (String ls : Literature.IDIOMS) if (ls.split("\\|", -1).length < 4) idiomFields = false;
+        check("idiom fields complete", idiomFields);
+        boolean classicFields = true;
+        for (String ls : Literature.CLASSICS) if (ls.split("\\|", -1).length < 6) classicFields = false;
+        check("classic fields complete", classicFields);
         System.out.println("RESULT pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);
     }

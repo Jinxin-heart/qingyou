@@ -147,6 +147,8 @@ public class MainActivity extends Activity {
     private int monthAnimDir = 0;
     private long selectedDay;
     private String noteQuery = "";
+    private String poemCat = "", poemTheme = "", poemQuery = "";
+    private int poemOffset = 0;
     private long schedDay = 0; // 0 = today; week-strip in-place day switch
     // parameter-center values (loaded each render; defaults = normal flavor)
     private int fontScalePct = 100;
@@ -554,6 +556,8 @@ public class MainActivity extends Activity {
         else if (currentTab == 14) renderCountdowns(root);
         else if (currentTab == 15) renderNotes(root);
         else if (currentTab == 16) renderWeekly(root);
+        else if (currentTab == 19) renderPoetry(root);
+        else if (currentTab == 20) renderLiterature(root);
         else if (currentTab == 17 && Store.devUnlocked(Store.settings(root))) renderDevParams(root);
         else if (currentTab == 18 && Store.devUnlocked(Store.settings(root))) renderDevTools(root);
         else renderSettings(root);
@@ -646,83 +650,92 @@ public class MainActivity extends Activity {
         List<JSONObject> todayEntries = Store.todayScheduleEntries(root, now, focusCount);
         int doneToday = 0, skippedToday = 0;
         for (JSONObject e : Store.scheduleEntriesOnDay(root, startToday)) {
+            long ed = e.optLong("due");
+            if (ed < startToday || ed >= endToday) continue;
             if (Store.ST_DONE.equals(e.optString("status"))) doneToday++;
             else if (Store.ST_SKIPPED.equals(e.optString("status"))) skippedToday++;
         }
         int processedToday = doneToday + skippedToday;
-        int totalToday = processedToday + todayPending.size();
+        int todayPendingCount = 0;
+        for (JSONObject plan : todayPending) {
+            if (plan.optLong("due") >= startToday) todayPendingCount++;
+        }
+        int totalToday = processedToday + todayPendingCount;
         float progress = totalToday == 0 ? 0f : (float) doneToday / totalToday;
 
         // ---- date title (reference layout) ----
         Calendar calNow = Calendar.getInstance();
         TextView dateTitle = tv((calNow.get(Calendar.MONTH) + 1) + "月"
                 + calNow.get(Calendar.DAY_OF_MONTH) + "日 "
-                + Store.weekdayName(Store.dowMon1(calNow)), 29, INK, true);
-        dateTitle.setPadding(dp(2), dp(6), 0, dp(1));
+                + Store.weekdayName(Store.dowMon1(calNow)), 30, INK, true);
+        dateTitle.setPadding(dp(2), dp(4), 0, 0);
         content.addView(dateTitle);
         String subText = greeting() + "，jin"
-                + (todayPending.isEmpty() ? " · 今天没有待办"
-                        : " · 今天还有 " + todayPending.size() + " 件事");
-        TextView greetSub = tv(subText, 13.5f, MUTED, false);
-        greetSub.setPadding(dp(2), 0, 0, dp(12));
+                + (todayPendingCount == 0 && overdueCount == 0 ? " · 今天没有待办"
+                        : " · 今天还有 " + todayPendingCount + " 件事"
+                        + (overdueCount > 0 ? " · 逾期 " + overdueCount : ""));
+        TextView greetSub = tv(subText, 13, MUTED, false);
+        greetSub.setPadding(dp(2), dp(2), 0, dp(12));
         content.addView(greetSub);
 
         content.addView(segmentTabs());
 
-        // ---- hero card: current/next task (rich gradient + decor) ----
-        HeroLayout hero = new HeroLayout();
+        // ---- hero card: faithful to reference workbench card ----
+        // Compact saturated gradient, plain top label (time range + category),
+        // big title, remaining + white pill, next lines, day timeline.
+        // No decorative circles/dots, no chip, no empty space.
+        LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setPadding(dp(20), dp(18), dp(20), dp(14));
+        hero.setPadding(dp(20), dp(16), dp(20), dp(10));
         GradientDrawable heroBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{TEAL_DEEP, ACCENT_A, ACCENT_B});
-        heroBg.setCornerRadius(dp(28));
+                new int[]{shade(TEAL_DEEP, 0.62f), shade(TEAL_DEEP, 0.84f)});
+        heroBg.setCornerRadius(dp(24));
         hero.setBackground(heroBg);
-        hero.setElevation(dp(8));
+        hero.setElevation(dp(3));
         hero.setClipToOutline(true);
-        if (!focus.isEmpty()) {
+        if (!todayPending.isEmpty() && !focus.isEmpty()) {
             final JSONObject cur = focus.get(0);
-            boolean isCurrent = cur.optLong("due") <= now;
-            LinearLayout slotRow = new LinearLayout(this);
-            slotRow.setOrientation(LinearLayout.HORIZONTAL);
-            slotRow.setGravity(Gravity.CENTER_VERTICAL);
-            TextView slot = tv((isCurrent ? "当前任务" : "下一件事") + " · "
-                    + (Store.sameDay(cur.optLong("due"), now) ? "今天 "
-                            : Store.fmtDate(cur.optLong("due")) + " ")
-                    + Store.fmtTime(cur.optLong("due")),
-                    12.5f, Color.WHITE, true);
-            slot.setPadding(dp(11), dp(5), dp(11), dp(5));
-            slot.setBackground(rounded(0x33FFFFFF, dp(14), 0));
-            slotRow.addView(slot);
-            TextView catChip = tv(cur.optString("category", "其他")
-                    + " · " + Store.repeatLabel(cur), 12, 0xE6FFFFFF, false);
-            catChip.setPadding(dp(10), 0, 0, 0);
-            slotRow.addView(catChip);
-            hero.addView(slotRow);
-            TextView heroTitle = tv(cur.optString("title"), 27, Color.WHITE, true);
-            heroTitle.setPadding(dp(2), dp(10), dp(56), 0);
+            long due = cur.optLong("due");
+            boolean isCurrent = due <= now;
+            String dayPrefix = Store.sameDay(due, now) ? ""
+                    : Store.sameDay(due, now + 24L * 3600 * 1000) ? "明天 "
+                    : Store.fmtDate(due) + " ";
+            String cat = cur.optString("category", "其他");
+            TextView slot = tv(dayPrefix + Store.fmtTime(due)
+                    + ("其他".equals(cat) ? "" : " · " + cat),
+                    13, Color.WHITE, false);
+            slot.setPadding(0, 0, 0, 0);
+            slot.setMaxLines(1);
+            slot.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            hero.addView(slot);
+            TextView heroTitle = tv(cur.optString("title"), 30, Color.WHITE, true);
+            heroTitle.setPadding(0, dp(5), 0, 0);
             heroTitle.setMaxLines(2);
             heroTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
             hero.addView(heroTitle);
-            long diffMin = (cur.optLong("due") - now) / 60000;
-            String remain = diffMin < 0
-                    ? "已逾期 " + fmtDurationCn(-diffMin * 60)
-                    : diffMin == 0 ? "马上开始"
-                    : "还有 " + fmtDurationCn(diffMin * 60);
+            long diffSec = (due - now) / 1000;
+            String remain = diffSec < -60
+                    ? "已逾期 " + fmtDurationCn(-diffSec)
+                    : diffSec <= 60 ? "已到时间"
+                    : "还有 " + fmtDurationCn(diffSec);
             LinearLayout remainRow = new LinearLayout(this);
             remainRow.setOrientation(LinearLayout.HORIZONTAL);
             remainRow.setGravity(Gravity.CENTER_VERTICAL);
-            remainRow.setPadding(0, dp(6), 0, 0);
-            TextView remainTv = tv(remain, 21, Color.WHITE, true);
-            remainTv.setPadding(dp(2), 0, 0, 0);
+            remainRow.setPadding(0, dp(8), 0, 0);
+            TextView remainTv = tv(remain, 22, Color.WHITE, true);
+            remainTv.setMaxLines(1);
+            remainTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
             remainRow.addView(remainTv, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView doneBtn = tv("✓ 完成", 15, TEAL_DEEP, true);
+            TextView doneBtn = tv("✓ 完成", 15, shade(TEAL_DEEP, 0.8f), true);
             doneBtn.setGravity(Gravity.CENTER);
-            doneBtn.setPadding(dp(20), dp(11), dp(20), dp(11));
+            doneBtn.setMinHeight(dp(48));
+            doneBtn.setMinWidth(dp(88));
+            doneBtn.setPadding(dp(20), dp(12), dp(20), dp(12));
             doneBtn.setBackground(ripple(rounded(Color.WHITE, dp(24), 0), accentAlpha(0x22)));
-            doneBtn.setElevation(dp(4));
             feedback(doneBtn);
+            doneBtn.setContentDescription("完成 " + cur.optString("title"));
             doneBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     Scheduler.completePlan(MainActivity.this, cur.optString("id"));
@@ -732,58 +745,85 @@ public class MainActivity extends Activity {
             });
             remainRow.addView(doneBtn);
             hero.addView(remainRow);
-            for (int i = 1; i < Math.min(3, focus.size()); i++) {
-                JSONObject nx = focus.get(i);
-                LinearLayout nxRow = new LinearLayout(this);
-                nxRow.setOrientation(LinearLayout.HORIZONTAL);
-                nxRow.setGravity(Gravity.CENTER_VERTICAL);
-                nxRow.setPadding(dp(2), dp(7), 0, 0);
-                View dot = new View(this);
-                GradientDrawable dd = new GradientDrawable();
-                dd.setShape(GradientDrawable.OVAL);
-                dd.setColor(0xB3FFFFFF);
-                dot.setBackground(dd);
-                nxRow.addView(dot, new LinearLayout.LayoutParams(dp(7), dp(7)));
-                TextView nxTv = tv("接下来 " + Store.fmtTime(nx.optLong("due"))
-                        + " · " + nx.optString("title"), 13, 0xE6FFFFFF, false);
-                nxTv.setPadding(dp(9), 0, 0, 0);
-                nxTv.setMaxLines(1);
-                nxTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                nxRow.addView(nxTv);
-                hero.addView(nxRow);
+            feedback(hero);
+            hero.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showPlanActions(cur); }
+            });
+            if (focus.size() > 1) {
+                for (int i = 1; i < Math.min(3, focus.size()); i++) {
+                    JSONObject nx = focus.get(i);
+                    String nxDay = Store.sameDay(nx.optLong("due"), now) ? ""
+                            : Store.sameDay(nx.optLong("due"), now + 24L * 3600 * 1000)
+                            ? "明天 " : Store.fmtDate(nx.optLong("due")) + " ";
+                    TextView nxTv = tv((i == 1 ? "接下来 " : "") + nxDay
+                            + Store.fmtTime(nx.optLong("due"))
+                            + " · " + nx.optString("title"), 13, Color.WHITE, false);
+                    nxTv.setPadding(0, i == 1 ? dp(12) : dp(3), 0, 0);
+                    nxTv.setMaxLines(1);
+                    nxTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    hero.addView(nxTv);
+                }
             }
         } else {
-            TextView slot = tv(totalToday > 0 ? "今日已完成" : "今日待安排",
-                    12.5f, Color.WHITE, true);
-            slot.setPadding(dp(11), dp(5), dp(11), dp(5));
-            slot.setBackground(rounded(0x33FFFFFF, dp(14), 0));
-            LinearLayout slotRow = new LinearLayout(this);
-            slotRow.setOrientation(LinearLayout.HORIZONTAL);
-            slotRow.addView(slot);
-            hero.addView(slotRow);
-            TextView heroTitle = tv(totalToday > 0 ? "今天的都处理完了" : "今天还没有安排",
-                    25, Color.WHITE, true);
-            heroTitle.setPadding(dp(2), dp(10), dp(40), 0);
-            hero.addView(heroTitle);
-            TextView heroSub = tv(totalToday > 0
-                    ? "完成和跳过的都保留在下面安排里，可以改状态"
-                    : "点底部中间的 ＋ 写一条新规划，或者去侧边栏记点什么",
-                    13.5f, 0xE6FFFFFF, false);
-            heroSub.setPadding(dp(2), dp(5), dp(40), 0);
-            hero.addView(heroSub);
+            // Compact all-done / empty state: no giant card, no explanation.
+            TextView slot = tv(totalToday > 0 ? "今天 · 已完成" : "今天 · 还没有安排",
+                    13, Color.WHITE, false);
+            hero.addView(slot);
+            LinearLayout doneRow = new LinearLayout(this);
+            doneRow.setOrientation(LinearLayout.HORIZONTAL);
+            doneRow.setGravity(Gravity.CENTER_VERTICAL);
+            doneRow.setPadding(0, dp(5), 0, 0);
+            TextView heroTitle = tv(totalToday > 0 ? (doneToday == 0 ? "今天已处理完" : "今天都完成了") : "安排点什么吧",
+                    26, Color.WHITE, true);
+            doneRow.addView(heroTitle, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView newBtn = tv("＋ 新建规划", 15, shade(TEAL_DEEP, 0.8f), true);
+            newBtn.setGravity(Gravity.CENTER);
+            newBtn.setMinHeight(dp(48));
+            newBtn.setPadding(dp(18), dp(12), dp(18), dp(12));
+            newBtn.setBackground(ripple(rounded(Color.WHITE, dp(24), 0), accentAlpha(0x22)));
+            feedback(newBtn);
+            newBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showPlanEditor(null); }
+            });
+            doneRow.addView(newBtn);
+            hero.addView(doneRow);
+            if (totalToday > 0) {
+                TextView summary = tv("完成 " + doneToday
+                        + (skippedToday > 0 ? " · 跳过 " + skippedToday : "")
+                        + " · 共 " + totalToday + " 件", 13, Color.WHITE, false);
+                summary.setPadding(0, dp(8), 0, dp(4));
+                hero.addView(summary);
+            }
+            if (!upcoming.isEmpty()) {
+                JSONObject nx = upcoming.get(0);
+                String nxDay = Store.sameDay(nx.optLong("due"), now + 24L * 3600 * 1000)
+                        ? "明天 " : Store.fmtDate(nx.optLong("due")) + " ";
+                TextView nxTv = tv("接下来 " + nxDay + Store.fmtTime(nx.optLong("due"))
+                        + " · " + nx.optString("title"), 13, Color.WHITE, false);
+                nxTv.setPadding(0, dp(8), 0, dp(4));
+                nxTv.setMaxLines(1);
+                nxTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                hero.addView(nxTv);
+            }
         }
-        hero.addView(dayTimeline(focus, now));
+        if (!todayPending.isEmpty() && !focus.isEmpty()
+                && Store.sameDay(focus.get(0).optLong("due"), now)) {
+            hero.addView(dayTimeline(focus, now));
+        }
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        heroLp.setMargins(0, dp(12), 0, dp(4));
+        heroLp.setMargins(0, dp(12), 0, 0);
         hero.setLayoutParams(heroLp);
         content.addView(hero);
+        content.addView(poemCardToday(root, now));
+        content.addView(philoCardToday(root, now));
 
         // ---- 今天安排 ----
         LinearLayout schedHead = new LinearLayout(this);
         schedHead.setOrientation(LinearLayout.HORIZONTAL);
         schedHead.setGravity(Gravity.CENTER_VERTICAL);
-        schedHead.setPadding(0, dp(18), 0, dp(8));
+        schedHead.setPadding(0, dp(16), 0, dp(6));
         final long schedDayStart = schedDay == 0 ? startToday : Store.startOfDay(schedDay);
         final boolean schedIsToday = schedDayStart == startToday;
         String schedName = schedIsToday ? "今天安排"
@@ -795,7 +835,9 @@ public class MainActivity extends Activity {
         schedHead.addView(schedTitle);
         final List<JSONObject> dayEntries = schedIsToday
                 ? todayEntries : Store.scheduleEntriesOnDay(root, schedDayStart);
-        TextView schedCount = tv(schedIsToday
+        TextView schedCount = tv(schedIsToday && todayPending.isEmpty() && totalToday > 0
+                ? ""
+                : schedIsToday
                 ? "  做完 " + doneToday + "/" + totalToday
                 + (skippedToday > 0 ? " · 已跳过 " + skippedToday : "")
                 : "  共 " + dayEntries.size() + " 条",
@@ -803,8 +845,9 @@ public class MainActivity extends Activity {
         schedCount.setPadding(0, dp(3), 0, 0);
         schedHead.addView(schedCount, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView weekPlan = tv("周计划 ›", 13.5f, TEAL, true);
-        weekPlan.setPadding(dp(10), dp(6), dp(2), dp(6));
+        TextView weekPlan = tv("周计划 ›", 13.5f, TEAL_DEEP, true);
+        weekPlan.setPadding(dp(10), dp(12), dp(10), dp(12));
+        weekPlan.setMinHeight(dp(48));
         weekPlan.setBackground(ripple(rounded(SOFT2, dp(14), 0), accentAlpha(0x14)));
         feedback(weekPlan);
         weekPlan.setOnClickListener(new View.OnClickListener() {
@@ -814,13 +857,6 @@ public class MainActivity extends Activity {
         content.addView(schedHead);
 
         content.addView(weekStrip(now));
-
-        if (schedIsToday && overdueCount > 0) {
-            TextView hint = tv("有 " + overdueCount + " 件已经过期还没勾，点圆圈补上，或点行改状态",
-                    12.5f, RED, true);
-            hint.setPadding(dp(4), dp(10), 0, dp(2));
-            content.addView(hint);
-        }
 
         if (!schedIsToday) {
             if (dayEntries.isEmpty()) {
@@ -851,34 +887,7 @@ public class MainActivity extends Activity {
             });
             content.addView(backToday);
         } else if (todayEntries.isEmpty()) {
-            content.addView(emptyCard(R.drawable.ic_leaf,
-                    "还没有规划", "写下你的第一条规划，或者先来个短时提醒"));
-            LinearLayout quick = new LinearLayout(this);
-            quick.setOrientation(LinearLayout.HORIZONTAL);
-            quick.setPadding(0, dp(12), 0, 0);
-            TextView q1 = tv("＋ 新建规划", 14.5f, Color.WHITE, true);
-            q1.setGravity(Gravity.CENTER);
-            q1.setPadding(0, dp(13), 0, dp(13));
-            q1.setBackground(ripple(gradient(ACCENT_A, ACCENT_B, dp(22)), 0x33FFFFFF));
-            feedback(q1);
-            q1.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { showPlanEditor(null); }
-            });
-            quick.addView(q1, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            View qgap = new View(this);
-            quick.addView(qgap, new LinearLayout.LayoutParams(dp(12), 1));
-            TextView q2 = tv("30 分钟后喝水", 14.5f, TEAL, true);
-            q2.setGravity(Gravity.CENTER);
-            q2.setPadding(0, dp(13), 0, dp(13));
-            q2.setBackground(ripple(rounded(SOFT, dp(22), 0), accentAlpha(0x22)));
-            feedback(q2);
-            q2.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { showTimerDialog("喝水", 30); }
-            });
-            quick.addView(q2, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            content.addView(quick);
+            // hero card carries the single empty-state action
         } else {
             boolean upcomingLabelShown = false;
             for (JSONObject e : todayEntries) {
@@ -891,11 +900,14 @@ public class MainActivity extends Activity {
                 }
                 content.addView(scheduleRow(e, now));
             }
-            if (upcomingShown > 0 && upcoming.size() > upcomingShown) {
-                TextView more = tv("之后还有 " + (upcoming.size() - upcomingShown)
+            int shownUpcoming = 0;
+            for (JSONObject e : todayEntries) if (e.optBoolean("upcoming")) shownUpcoming++;
+            if (upcoming.size() > shownUpcoming) {
+                TextView more = tv("之后还有 " + (upcoming.size() - shownUpcoming)
                         + " 条，点「全部规划」查看", 12.5f, MUTED, false);
                 more.setGravity(Gravity.CENTER);
-                more.setPadding(0, dp(4), 0, dp(6));
+                more.setPadding(0, dp(12), 0, dp(12));
+                more.setMinHeight(dp(48));
                 feedback(more);
                 more.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) { switchTab(4); }
@@ -924,32 +936,6 @@ public class MainActivity extends Activity {
     }
 
 
-    /** Hero card with soft decorative circles/rings over the gradient. */
-    private class HeroLayout extends LinearLayout {
-        HeroLayout() { super(MainActivity.this); }
-        @Override protected void dispatchDraw(Canvas canvas) {
-            float w = getWidth(), h = getHeight();
-            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setColor(0x2EFFFFFF);
-            canvas.drawCircle(w - dp(6), -dp(46), dp(96), p);
-            p.setColor(0x1FFFFFFF);
-            canvas.drawCircle(w - dp(74), dp(26), dp(52), p);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(dp(14));
-            p.setColor(0x24FFFFFF);
-            canvas.drawCircle(w - dp(20), h - dp(6), dp(58), p);
-            p.setStrokeWidth(dp(2));
-            p.setColor(0x38FFFFFF);
-            canvas.drawCircle(w - dp(118), dp(44), dp(30), p);
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(0x59FFFFFF);
-            canvas.drawCircle(w - dp(150), dp(30), dp(4), p);
-            canvas.drawCircle(w - dp(44), dp(88), dp(3), p);
-            canvas.drawCircle(dp(26), h - dp(30), dp(3), p);
-            super.dispatchDraw(canvas);
-        }
-    }
-
     /** Schedule entry row: pending = checklist; done/skipped stay visible
      *  greyed/struck with a status chip, tap to change status. */
     private View scheduleRow(final JSONObject e, long now) {
@@ -962,7 +948,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(13), dp(14), dp(13));
+        row.setPadding(dp(14), dp(10), dp(12), dp(10));
         row.setBackground(ripple(rounded(SOFT2, dp(20), 0), accentAlpha(0x14)));
         FrameLayout circle = new FrameLayout(this);
         GradientDrawable cd = new GradientDrawable();
@@ -1006,7 +992,7 @@ public class MainActivity extends Activity {
         row.addView(chip);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dp(9));
+        lp.setMargins(0, 0, 0, dp(8));
         row.setLayoutParams(lp);
         feedback(row);
         final JSONObject hist = e.optJSONObject("history");
@@ -1204,11 +1190,12 @@ public class MainActivity extends Activity {
         for (int i = 0; i < names.length; i++) {
             final int tab = tabs[i];
             boolean selected = i == 0;
-            TextView seg = tv(names[i], 14, selected ? TEAL_DEEP : MUTED, selected);
+            TextView seg = tv(names[i], 14, selected ? INK : MUTED, selected);
             seg.setGravity(Gravity.CENTER);
-            seg.setPadding(0, dp(12), 0, dp(12));
+            seg.setPadding(0, dp(10), 0, dp(10));
+            seg.setMinHeight(dp(48));
             if (selected) {
-                seg.setBackground(rounded(CARD, dp(20), 0));
+                seg.setBackground(rounded(darkMode ? LINE : CARD, dp(20), 0));
                 seg.setElevation(dp(2));
             } else {
                 seg.setBackground(ripple(rounded(0x00000000, dp(20), 0), accentAlpha(0x14)));
@@ -1223,14 +1210,14 @@ public class MainActivity extends Activity {
         return track;
     }
 
-    /** Day timeline 9/12/15/18/21 with now indicator and plan dots. */
+    /** Day timeline 9/12/15/18/21: hour dots + current-time tick only. */
     private View dayTimeline(final List<JSONObject> focus, final long now) {
         View v = new View(this) {
             @Override protected void onDraw(Canvas canvas) {
                 super.onDraw(canvas);
                 float w = getWidth();
                 float pad = dp(6);
-                float y = dp(16);
+                float y = dp(11);
                 Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
                 line.setColor(0x66FFFFFF);
                 line.setStrokeWidth(dp(2));
@@ -1238,41 +1225,33 @@ public class MainActivity extends Activity {
                 canvas.drawLine(pad, y, w - pad, y, line);
                 int[] hours = {9, 12, 15, 18, 21};
                 Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
-                tp.setColor(0xE6FFFFFF);
-                tp.setTextSize(dp(11));
+                tp.setColor(Color.WHITE);
+                tp.setTextSize(11f * getResources().getDisplayMetrics().scaledDensity
+                        * fontScalePct / 100f);
                 tp.setTextAlign(Paint.Align.CENTER);
+                Paint hp = new Paint(Paint.ANTI_ALIAS_FLAG);
+                hp.setColor(0x8CFFFFFF);
                 for (int h : hours) {
                     float x = pad + (w - 2 * pad) * (h - 8) / 14f;
-                    canvas.drawCircle(x, y, dp(3), tp);
-                    canvas.drawText(String.valueOf(h), x, y + dp(18), tp);
-                }
-                long start = Store.startOfDay(now);
-                Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
-                dot.setColor(Color.WHITE);
-                for (JSONObject plan : focus) {
-                    long due = plan.optLong("due");
-                    if (!Store.sameDay(due, now)) continue;
-                    float frac = (due - start) / (24f * 3600 * 1000);
-                    float x = pad + (w - 2 * pad)
-                            * Math.max(0f, Math.min(1f, (frac * 24 - 8) / 14f));
-                    canvas.drawCircle(x, y, dp(4), dot);
+                    canvas.drawCircle(x, y, dp(3) * 0.85f, hp);
+                    canvas.drawText(String.valueOf(h), x, y + dp(17), tp);
                 }
                 Calendar c = Calendar.getInstance();
                 float nowH = c.get(Calendar.HOUR_OF_DAY)
                         + c.get(Calendar.MINUTE) / 60f;
-                float nx = pad + (w - 2 * pad)
-                        * Math.max(0f, Math.min(1f, (nowH - 8) / 14f));
-                Paint np = new Paint(Paint.ANTI_ALIAS_FLAG);
-                np.setColor(Color.WHITE);
-                np.setStrokeWidth(dp(3));
-                np.setStrokeCap(Paint.Cap.ROUND);
-                canvas.drawLine(nx, y - dp(9), nx, y + dp(9), np);
-                canvas.drawCircle(nx, y - dp(11), dp(4), np);
+                if (nowH >= 8f && nowH <= 22f) {
+                    float nx = pad + (w - 2 * pad) * (nowH - 8) / 14f;
+                    Paint np = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    np.setColor(Color.WHITE);
+                    np.setStrokeWidth(dp(3));
+                    np.setStrokeCap(Paint.Cap.ROUND);
+                    canvas.drawLine(nx, y - dp(8), nx, y + dp(8), np);
+                }
             }
         };
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-        lp.setMargins(0, dp(16), 0, 0);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        lp.setMargins(0, dp(12), 0, 0);
         v.setLayoutParams(lp);
         return v;
     }
@@ -1292,23 +1271,23 @@ public class MainActivity extends Activity {
             LinearLayout cell = new LinearLayout(this);
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setGravity(Gravity.CENTER);
-            cell.setPadding(0, dp(8), 0, dp(8));
+            cell.setPadding(0, dp(6), 0, dp(6));
             TextView wd = tv(names[i], 11.5f, isSelected ? TEAL_DEEP : FAINT, isSelected);
             wd.setGravity(Gravity.CENTER);
             wd.setPadding(0, 0, 0, 0);
             cell.addView(wd);
             FrameLayout numWrap = new FrameLayout(this);
-            if (isSelected) numWrap.setBackground(rounded(TEAL, dp(20), 0));
+            if (isSelected) numWrap.setBackground(rounded(TEAL_DEEP, dp(20), 0));
             else if (isToday) numWrap.setBackground(rounded(SOFT, dp(20), 0));
             TextView num = tv(String.valueOf(Store.cal(day).get(Calendar.DAY_OF_MONTH)),
                     15, isSelected ? Color.WHITE : isToday ? TEAL_DEEP : INK,
                     isSelected || isToday);
             num.setGravity(Gravity.CENTER);
             num.setPadding(0, 0, 0, 0);
-            FrameLayout.LayoutParams numLp = new FrameLayout.LayoutParams(dp(40), dp(40));
+            FrameLayout.LayoutParams numLp = new FrameLayout.LayoutParams(dp(38), dp(38));
             numLp.gravity = Gravity.CENTER;
             numWrap.addView(num, numLp);
-            LinearLayout.LayoutParams nwLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+            LinearLayout.LayoutParams nwLp = new LinearLayout.LayoutParams(dp(38), dp(38));
             nwLp.setMargins(0, dp(4), 0, 0);
             nwLp.gravity = Gravity.CENTER_HORIZONTAL;
             cell.addView(numWrap, nwLp);
@@ -1337,19 +1316,22 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(14), dp(14), dp(14));
-        row.setBackground(ripple(rounded(CARD, dp(20), 0), accentAlpha(0x14)));
-        row.setElevation(dp(1));
+        row.setPadding(dp(14), dp(10), dp(12), dp(10));
+        row.setBackground(ripple(rounded(CARD, dp(20), LINE), accentAlpha(0x14)));
         FrameLayout circle = new FrameLayout(this);
         GradientDrawable cd = new GradientDrawable();
         cd.setShape(GradientDrawable.OVAL);
         cd.setColor(CARD);
-        cd.setStroke(dp(2), overdue ? RED : TEAL);
+        cd.setStroke(dp(2), overdue ? RED : TEAL_DEEP);
         circle.setBackground(cd);
         feedback(circle);
         circle.setContentDescription("完成 " + p.optString("title"));
         circle.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                if (due >= Store.startOfDay(now) + 24L * 3600 * 1000) {
+                    toast("这是之后的一次，到那天再完成");
+                    return;
+                }
                 Scheduler.completePlan(MainActivity.this, p.optString("id"));
                 toast("已完成，保留在今天安排里");
                 render();
@@ -1372,11 +1354,14 @@ public class MainActivity extends Activity {
         title.setMaxLines(1);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(title);
-        String meta = (Store.sameDay(due, now) ? "今天 "
+        String repeat = Store.repeatLabel(p);
+        String meta = (Store.sameDay(due, now) ? ""
                 : Store.sameDay(due, now + 24L * 3600 * 1000) ? "明天 "
                 : Store.fmtDate(due) + " ")
-                + Store.fmtTime(due) + " · " + p.optString("category", "其他")
-                + " · " + Store.repeatLabel(p)
+                + Store.fmtTime(due)
+                + ("其他".equals(p.optString("category", "其他")) ? ""
+                        : " · " + p.optString("category", "其他"))
+                + ("不重复".equals(repeat) || "仅一次".equals(repeat) ? "" : " · " + repeat)
                 + (overdue ? " · 已过期" : "");
         TextView metaTv = tv(meta, 12.5f, overdue ? RED : MUTED, overdue);
         metaTv.setPadding(0, dp(2), 0, 0);
@@ -1385,9 +1370,6 @@ public class MainActivity extends Activity {
         texts.addView(metaTv);
         row.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView chev = tv("›", 22, FAINT, false);
-        chev.setPadding(0, 0, 0, dp(2));
-        row.addView(chev);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, 0, dp(9));
@@ -1546,46 +1528,18 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("今日概览"));
         LinearLayout card = cardLayout();
         LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(ringView(progress));
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        texts.setPadding(dp(16), 0, 0, 0);
-        if (!focus.isEmpty()) {
-            JSONObject next = focus.get(0);
-            TextView t1 = tv((next.optLong("due") <= now ? "当前 · " : "下一件 · ")
-                    + next.optString("title"), 16, INK, true);
-            t1.setPadding(0, 0, 0, 0);
-            t1.setMaxLines(1);
-            t1.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            texts.addView(t1);
-            TextView t2 = tv(Store.fmtDateTime(next.optLong("due")) + " · "
-                    + countdownText(next.optLong("due"), now), 13, TEAL_DEEP, true);
-            t2.setPadding(0, dp(3), 0, 0);
-            texts.addView(t2);
-        } else {
-            TextView t1 = tv("今天没有待办了", 16, INK, true);
-            t1.setPadding(0, 0, 0, 0);
-            texts.addView(t1);
-            TextView t2 = tv("记录一下健康，或者写一句复盘", 13, MUTED, false);
-            t2.setPadding(0, dp(3), 0, 0);
-            texts.addView(t2);
-        }
+        top.setOrientation(LinearLayout.VERTICAL);
         JSONObject todayHealth = Store.healthForDay(root, now);
         String healthLine = "睡眠 " + fmtSleep(todayHealth) + " · 步数 "
                 + (todayHealth != null && todayHealth.optInt("steps") > 0
                 ? todayHealth.optInt("steps") : "—")
-                + " · 喝水 " + (todayHealth == null ? 0 : todayHealth.optInt("water")) + " 杯"
+                + " · 喝水 " + (todayHealth == null ? "—" : todayHealth.optInt("water") + " 杯")
                 + " · 体重 " + (todayHealth != null && todayHealth.optDouble("weight") > 0
                 ? trimNum(todayHealth.optDouble("weight")) + "kg" : "—");
-        TextView t3 = tv(healthLine, 12.5f, MUTED, false);
-        t3.setPadding(0, dp(6), 0, 0);
+        TextView t3 = tv(healthLine, 13, MUTED, false);
         t3.setMaxLines(1);
         t3.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        texts.addView(t3);
-        top.addView(texts, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(t3);
         card.addView(top);
         // week completion mini chart
         int[] week = new int[7];
@@ -1914,6 +1868,11 @@ public class MainActivity extends Activity {
         menu.addView(drawerGroup("生活"));
         menu.addView(drawerItem(R.drawable.ic_list, "记账",
                 moneySummary(root, now), 13, false));
+        menu.addView(drawerGroup("文学"));
+        menu.addView(drawerItem(R.drawable.ic_leaf, "诗词",
+                "每日一句 · 唐诗宋词文库", 19, false));
+        menu.addView(drawerItem(R.drawable.ic_edit, "文学",
+                "哲思 · 典故成语 · 古文 · 金句", 20, false));
         menu.addView(drawerItem(R.drawable.ic_activity, "周复盘",
                 "本周计划、专注、习惯与支出汇总", 16, false));
         menu.addView(drawerGroup("工具"));
@@ -2513,6 +2472,8 @@ public class MainActivity extends Activity {
         if (seconds < 60) return seconds + " 秒";
         long m = seconds / 60;
         if (m < 60) return m + " 分钟" + (seconds % 60 > 0 ? " " + (seconds % 60) + " 秒" : "");
+        if (m >= 1440) return (m / 1440) + " 天"
+                + ((m % 1440) / 60 > 0 ? " " + ((m % 1440) / 60) + " 小时" : "");
         return (m / 60) + " 小时" + (m % 60 > 0 ? " " + (m % 60) + " 分钟" : "");
     }
 
@@ -3907,6 +3868,614 @@ public class MainActivity extends Activity {
                     noteQuery.isEmpty() ? "还没有想法" : "没搜到",
                     "随手记，之后再整理成规划"));
         }
+    }
+
+
+    // ----- 诗词：每日一句 + 唐诗宋词文库 -----
+
+    private java.util.Set<String> poemPushedSet(JSONObject root) {
+        java.util.Set<String> set = new java.util.HashSet<>();
+        JSONArray a = root.optJSONArray("poemPushed");
+        if (a != null) for (int i = 0; i < a.length(); i++) set.add(a.optString(i));
+        return set;
+    }
+
+    /** Today's poem; records it as pushed (no repeats until pool cycles)
+     *  and into history once per day. */
+    private String[] todayPoem(JSONObject root, long now) {
+        String today = Store.fmtDate(now);
+        JSONArray hist = root.optJSONArray("poemHistory");
+        if (hist != null) {
+            for (int i = 0; i < hist.length(); i++) {
+                JSONObject h = hist.optJSONObject(i);
+                if (h != null && today.equals(h.optString("date"))) {
+                    for (String[] p : Poems.POEMS) {
+                        if (p[0].equals(h.optString("line"))) return p;
+                    }
+                }
+            }
+        }
+        String[] poem = Poems.pickDaily(now, poemPushedSet(root), 0);
+        try {
+            JSONArray pushed = root.optJSONArray("poemPushed");
+            if (pushed == null) { pushed = new JSONArray(); root.put("poemPushed", pushed); }
+            if (pushed.length() >= Poems.POEMS.length) {
+                root.put("poemPushed", pushed = new JSONArray());
+            }
+            pushed.put(poem[0]);
+            if (hist == null) { hist = new JSONArray(); root.put("poemHistory", hist); }
+            JSONObject h = new JSONObject();
+            h.put("date", today); h.put("line", poem[0]);
+            h.put("author", poem[1]); h.put("work", poem[2]);
+            hist.put(h);
+            Store.save(this, root);
+        } catch (Exception ignored) {}
+        return poem;
+    }
+
+    private boolean poemFav(JSONObject root, String key) {
+        JSONArray a = root.optJSONArray("poemFavs");
+        if (a != null) for (int i = 0; i < a.length(); i++) {
+            if (key.equals(a.optString(i))) return true;
+        }
+        return false;
+    }
+
+    private void togglePoemFav(JSONObject root, String key) {
+        try {
+            JSONArray a = root.optJSONArray("poemFavs");
+            if (a == null) { a = new JSONArray(); root.put("poemFavs", a); }
+            JSONArray out = new JSONArray();
+            boolean found = false;
+            for (int i = 0; i < a.length(); i++) {
+                if (key.equals(a.optString(i))) found = true;
+                else out.put(a.optString(i));
+            }
+            if (!found) out.put(key);
+            root.put("poemFavs", out);
+            Store.save(this, root);
+            toast(found ? "已取消收藏" : "已收藏");
+        } catch (Exception ignored) {}
+    }
+
+    private View poemCardToday(final JSONObject root, long now) {
+        final String[] poem = todayPoem(root, now);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(18), dp(14), dp(18), dp(14));
+        card.setBackground(ripple(rounded(CARD, dp(20), LINE), accentAlpha(0x14)));
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView label = tv("每日一句 · " + Poems.seasonOf(now) + "日", 12.5f, TEAL_DEEP, true);
+        top.addView(label, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView more = tv("诗词 ›", 12.5f, MUTED, true);
+        top.addView(more);
+        card.addView(top);
+        TextView line = tv(poem[0], 17, INK, true);
+        line.setPadding(0, dp(8), 0, 0);
+        line.setLineSpacing(dp(4), 1f);
+        card.addView(line);
+        TextView src = tv("—— " + poem[1] + "《" + poem[2] + "》", 13, MUTED, false);
+        src.setGravity(Gravity.END);
+        src.setPadding(0, dp(6), 0, 0);
+        card.addView(src);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(12), 0, 0);
+        card.setLayoutParams(lp);
+        feedback(card);
+        card.setContentDescription("每日一句诗词，点按查看完整诗词");
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { switchTab(19); }
+        });
+        return card;
+    }
+
+    private void renderPoetry(final JSONObject root) {
+        final long now = System.currentTimeMillis();
+        subPageHead("诗词", "每日一句 · 唐诗宋词文库 " + Poems.LIBRARY.length + " 首");
+        final String[] poem = poemOffset == 0 ? todayPoem(root, now)
+                : Poems.pickDaily(now, poemPushedSet(root), poemOffset);
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setGravity(Gravity.CENTER_HORIZONTAL);
+        hero.setPadding(dp(24), dp(28), dp(24), dp(22));
+        hero.setBackground(rounded(CARD, dp(24), LINE));
+        TextView dateTv = tv(Store.fmtDate(now) + " · " + Poems.seasonOf(now) + "日一句",
+                12.5f, TEAL_DEEP, true);
+        dateTv.setGravity(Gravity.CENTER);
+        hero.addView(dateTv);
+        TextView line = tv(poem[0], 24, INK, true);
+        line.setGravity(Gravity.CENTER);
+        line.setLineSpacing(dp(8), 1f);
+        line.setPadding(0, dp(16), 0, 0);
+        hero.addView(line);
+        TextView src = tv(poem[1] + "《" + poem[2] + "》", 14, MUTED, false);
+        src.setGravity(Gravity.CENTER);
+        src.setPadding(0, dp(12), 0, 0);
+        hero.addView(src);
+        TextView note = tv(poem[5], 13.5f, MUTED, false);
+        note.setGravity(Gravity.CENTER);
+        note.setPadding(dp(8), dp(10), dp(8), 0);
+        hero.addView(note);
+        content.addView(hero);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, dp(12), 0, 0);
+        final String favKey = "line:" + poem[0];
+        actions.addView(poemAction("换一句", new View.OnClickListener() {
+            @Override public void onClick(View v) { poemOffset++; render(); }
+        }), chipLp());
+        actions.addView(poemAction(poemFav(root, favKey) ? "★ 已收藏" : "☆ 收藏",
+                new View.OnClickListener() {
+            @Override public void onClick(View v) { togglePoemFav(root, favKey); render(); }
+        }), chipLp());
+        actions.addView(poemAction("复制", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                copyText(poem[0] + "\n—— " + poem[1] + "《" + poem[2] + "》");
+            }
+        }), chipLp());
+        actions.addView(poemAction("分享", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                shareText(poem[0] + "\n—— " + poem[1] + "《" + poem[2] + "》");
+            }
+        }), chipLp());
+        content.addView(actions);
+
+        content.addView(sectionTitle("文库浏览"));
+        LinearLayout catRow = chipRow();
+        String[] cats = {"", "唐诗", "宋词"};
+        String[] catNames = {"全部", "唐诗", "宋词"};
+        for (int i = 0; i < cats.length; i++) {
+            final String c = cats[i];
+            TextView chip = selectChip(catNames[i], poemCat.equals(c));
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { poemCat = c; render(); }
+            });
+            catRow.addView(chip, chipLp());
+        }
+        content.addView(catRow);
+        LinearLayout themeRow = chipRow();
+        String[] themes = {"", "山水", "送别", "思乡", "边塞", "咏物", "抒怀"};
+        for (String t : themes) {
+            final String th = t;
+            TextView chip = selectChip(t.isEmpty() ? "全主题" : t, poemTheme.equals(t));
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { poemTheme = th; render(); }
+            });
+            themeRow.addView(chip, chipLp());
+        }
+        content.addView(themeRow);
+        final EditText searchIn = textInput("搜索标题 / 作者 / 诗句…", poemQuery);
+        searchIn.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                String q = s.toString();
+                if (!q.equals(poemQuery) && (q.length() == 0 || q.length() >= 2)) {
+                    poemQuery = q; render();
+                }
+            }
+        });
+        content.addView(searchIn);
+        content.addView(spacer(8));
+        java.util.List<String[]> list = Poems.searchLibrary(poemQuery, poemCat, poemTheme);
+        TextView count = tv("共 " + list.size() + " 首", 12.5f, MUTED, false);
+        count.setPadding(dp(2), dp(4), 0, dp(8));
+        content.addView(count);
+        for (final String[] p : list) content.addView(poemRow(root, p));
+
+        JSONArray favs = root.optJSONArray("poemFavs");
+        if (favs != null && favs.length() > 0) {
+            content.addView(sectionTitle("我的收藏"));
+            for (int i = 0; i < favs.length(); i++) {
+                String key = favs.optString(i);
+                if (key.startsWith("lib:")) {
+                    String[] p = Poems.libraryByTitle(key.substring(4));
+                    if (p != null) content.addView(poemRow(root, p));
+                } else if (key.startsWith("line:")) {
+                    TextView t = tv("★ " + key.substring(5), 14, INK, false);
+                    t.setPadding(dp(4), dp(10), dp(4), dp(10));
+                    content.addView(t);
+                }
+            }
+        }
+        JSONArray hist = root.optJSONArray("poemHistory");
+        if (hist != null && hist.length() > 0) {
+            content.addView(sectionTitle("每日一句 · 历史"));
+            for (int i = hist.length() - 1; i >= 0 && i >= hist.length() - 30; i--) {
+                JSONObject h = hist.optJSONObject(i);
+                if (h == null) continue;
+                TextView t = tv(h.optString("date") + "  " + h.optString("line")
+                        + " ——" + h.optString("author"), 13, MUTED, false);
+                t.setPadding(dp(4), dp(8), dp(4), dp(8));
+                content.addView(t);
+            }
+        }
+    }
+
+
+    // ----- 文学：哲思 / 典故成语 / 古文精选 / 名著金句 -----
+    private int litSection = 0;
+    private String litQuery = "";
+
+    private int litDaily(final JSONObject root, String kind, int pool, long now) {
+        String today = Store.fmtDate(now);
+        JSONObject rec = root.optJSONObject(kind + "Today");
+        if (rec != null && today.equals(rec.optString("date"))) return rec.optInt("idx");
+        java.util.List<Integer> pushed = new java.util.ArrayList<>();
+        JSONArray a = root.optJSONArray(kind + "Pushed");
+        if (a != null) for (int i = 0; i < a.length(); i++) pushed.add(a.optInt(i));
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(now);
+        int idx = Literature.dailyIndex(pool, pushed, Literature.daySeed(c));
+        try {
+            if (pushed.size() >= pool) { a = new JSONArray(); root.put(kind + "Pushed", a); }
+            if (a == null) { a = new JSONArray(); root.put(kind + "Pushed", a); }
+            a.put(idx);
+            JSONObject r = new JSONObject();
+            r.put("date", today); r.put("idx", idx);
+            root.put(kind + "Today", r);
+            Store.save(this, root);
+        } catch (Exception ignored) {}
+        return idx;
+    }
+
+    private boolean litFav(JSONObject root, String key) {
+        JSONArray a = root.optJSONArray("litFavs");
+        if (a != null) for (int i = 0; i < a.length(); i++) {
+            if (key.equals(a.optString(i))) return true;
+        }
+        return false;
+    }
+
+    private void toggleLitFav(JSONObject root, String key) {
+        try {
+            JSONArray a = root.optJSONArray("litFavs");
+            JSONArray out = new JSONArray();
+            boolean found = false;
+            if (a != null) for (int i = 0; i < a.length(); i++) {
+                if (key.equals(a.optString(i))) found = true;
+                else out.put(a.optString(i));
+            }
+            if (!found) out.put(key);
+            root.put("litFavs", out);
+            Store.save(this, root);
+            toast(found ? "已取消收藏" : "已收藏");
+        } catch (Exception ignored) {}
+    }
+
+    private View philoCardToday(final JSONObject root, long now) {
+        int idx = litDaily(root, "philo", Literature.PHILO.length, now);
+        String[] f = Literature.PHILO[idx].split("\\|", -1);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(18), dp(14), dp(18), dp(14));
+        card.setBackground(ripple(rounded(CARD, dp(20), LINE), accentAlpha(0x14)));
+        TextView label = tv("每日哲思 · 文学 ›", 12.5f, TEAL_DEEP, true);
+        card.addView(label);
+        TextView line = tv(f[0], 16, INK, true);
+        line.setPadding(0, dp(8), 0, 0);
+        line.setLineSpacing(dp(4), 1f);
+        card.addView(line);
+        TextView src = tv("—— " + f[1] + "《" + f[2] + "》", 13, MUTED, false);
+        src.setGravity(Gravity.END);
+        src.setPadding(0, dp(6), 0, 0);
+        card.addView(src);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(12), 0, 0);
+        card.setLayoutParams(lp);
+        feedback(card);
+        card.setContentDescription("每日哲思，点按查看文学模块");
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { litSection = 0; switchTab(20); }
+        });
+        return card;
+    }
+
+    private View litRow(final JSONObject root, final String kind, final String raw) {
+        final String[] f = raw.split("\\|", -1);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(16), dp(13), dp(16), dp(13));
+        row.setBackground(ripple(rounded(CARD, dp(18), LINE), accentAlpha(0x14)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(8));
+        row.setLayoutParams(lp);
+        String title = "idiom".equals(kind) || "classic".equals(kind) ? f[0] : f[0];
+        TextView t = tv(title, "idiom".equals(kind) || "classic".equals(kind) ? 16 : 15,
+                INK, true);
+        t.setLineSpacing(dp(3), 1f);
+        row.addView(t);
+        String sub = f.length > 1 ? f[1] : "";
+        if (("philo".equals(kind) || "quote".equals(kind)) && f.length > 2) {
+            sub = f[1] + "《" + f[2] + "》";
+        }
+        if ("classic".equals(kind) && f.length > 2) sub = f[1] + " · " + f[2];
+        TextView s = tv(sub, 13, MUTED, false);
+        s.setPadding(0, dp(4), 0, 0);
+        s.setMaxLines(2);
+        s.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        row.addView(s);
+        feedback(row);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { litDetail(root, kind, raw); }
+        });
+        return row;
+    }
+
+    private void litDetail(final JSONObject root, final String kind, final String raw) {
+        final String[] f = raw.split("\\|", -1);
+        final android.app.Dialog dlg = bottomSheet();
+        LinearLayout box = sheetBox();
+        TextView title = tv(f[0], "idiom".equals(kind) || "classic".equals(kind) ? 24 : 20,
+                INK, true);
+        title.setLineSpacing(dp(5), 1f);
+        box.addView(title);
+        String meta = "";
+        if (("philo".equals(kind) || "quote".equals(kind)) && f.length > 2) {
+            meta = f[1] + "《" + f[2] + "》";
+        } else if ("classic".equals(kind) && f.length > 2) meta = f[1] + " · " + f[2];
+        else if ("idiom".equals(kind)) meta = "成语典故";
+        TextView m = tv(meta, 13.5f, TEAL_DEEP, true);
+        m.setPadding(0, dp(8), 0, 0);
+        box.addView(m);
+        if ("classic".equals(kind)) {
+            TextView body = tv(f[3], 16, INK, false);
+            body.setLineSpacing(dp(7), 1f);
+            body.setPadding(0, dp(16), 0, 0);
+            box.addView(body);
+            box.addView(sheetSection("注释", f[4]));
+            box.addView(sheetSection("译文 / 解读", f[5]));
+        } else if ("idiom".equals(kind)) {
+            box.addView(sheetSection("出处故事", f[1]));
+            box.addView(sheetSection("释义", f[2]));
+            box.addView(sheetSection("例句", f[3]));
+        } else if ("philo".equals(kind)) {
+            box.addView(sheetSection("解读", f[3]));
+        }
+        final String key = kind + ":" + f[0];
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, dp(18), 0, 0);
+        actions.addView(poemAction(litFav(root, key) ? "★ 已收藏" : "☆ 收藏",
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                toggleLitFav(root, key); dlg.dismiss(); render();
+            }
+        }), chipLp());
+        final String share = f[0] + (meta.isEmpty() ? "" : "\n—— " + meta);
+        actions.addView(poemAction("复制", new View.OnClickListener() {
+            @Override public void onClick(View v) { copyText(share); }
+        }), chipLp());
+        actions.addView(poemAction("分享", new View.OnClickListener() {
+            @Override public void onClick(View v) { shareText(share); }
+        }), chipLp());
+        box.addView(actions);
+        dlg.setContentView(scrollSheet(box));
+        dlg.show();
+    }
+
+    private void renderLiterature(final JSONObject root) {
+        final long now = System.currentTimeMillis();
+        subPageHead("文学", "哲思 · 典故 · 古文 · 金句");
+        String[] names = {"每日哲思", "典故成语", "古文精选", "名著金句"};
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setPadding(dp(4), dp(4), dp(4), dp(4));
+        seg.setBackground(rounded(SOFT2, dp(16), 0));
+        for (int i = 0; i < names.length; i++) {
+            final int idx = i;
+            TextView t = tv(names[i], 13.5f,
+                    litSection == i ? INK : MUTED, litSection == i);
+            t.setGravity(Gravity.CENTER);
+            t.setMinHeight(dp(44));
+            t.setPadding(0, dp(11), 0, dp(11));
+            if (litSection == i) {
+                t.setBackground(rounded(darkMode ? LINE : Color.WHITE, dp(12), 0));
+            }
+            feedback(t);
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { litSection = idx; render(); }
+            });
+            seg.addView(t, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        content.addView(seg);
+        content.addView(spacer(12));
+        final EditText searchIn = textInput("搜索…", litQuery);
+        searchIn.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                String q = s.toString();
+                if (!q.equals(litQuery) && (q.length() == 0 || q.length() >= 2)) {
+                    litQuery = q; render();
+                }
+            }
+        });
+        content.addView(searchIn);
+        content.addView(spacer(10));
+
+        String kind;
+        String[] pool;
+        if (litSection == 0) { kind = "philo"; pool = Literature.PHILO; }
+        else if (litSection == 1) { kind = "idiom"; pool = Literature.IDIOMS; }
+        else if (litSection == 2) { kind = "classic"; pool = Literature.CLASSICS; }
+        else { kind = "quote"; pool = Literature.QUOTES; }
+
+        if (litSection == 0 || litSection == 1) {
+            int di = litDaily(root, kind, pool.length, now);
+            content.addView(sectionTitle(litSection == 0 ? "今日哲思" : "每日一则"));
+            content.addView(litRow(root, kind, pool[di]));
+        }
+        int shown = 0;
+        for (String raw : pool) {
+            if (!litQuery.isEmpty() && !raw.contains(litQuery)) continue;
+            content.addView(litRow(root, kind, raw));
+            shown++;
+            if (shown >= 80) break;
+        }
+        if (shown == 0) {
+            content.addView(emptyCard(R.drawable.ic_search, "没搜到", "换个关键词试试"));
+        }
+        JSONArray favs = root.optJSONArray("litFavs");
+        if (favs != null && favs.length() > 0) {
+            content.addView(sectionTitle("我的收藏"));
+            for (int i = 0; i < favs.length(); i++) {
+                TextView t = tv("★ " + favs.optString(i), 14, INK, false);
+                t.setPadding(dp(4), dp(10), dp(4), dp(10));
+                content.addView(t);
+            }
+        }
+    }
+
+
+    private LinearLayout sheetBox() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(20), dp(24), dp(28));
+        box.setBackground(rounded(CARD, dp(24), 0));
+        return box;
+    }
+
+    private View sheetSection(String title, String body) {
+        LinearLayout s = new LinearLayout(this);
+        s.setOrientation(LinearLayout.VERTICAL);
+        TextView t = tv(title, 13, TEAL_DEEP, true);
+        t.setPadding(0, dp(18), 0, 0);
+        s.addView(t);
+        TextView b = tv(body, 15, INK, false);
+        b.setLineSpacing(dp(5), 1f);
+        b.setPadding(0, dp(6), 0, 0);
+        s.addView(b);
+        return s;
+    }
+
+    private View scrollSheet(View inner) {
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(inner);
+        return sv;
+    }
+
+    private TextView poemAction(String text, View.OnClickListener l) {
+        TextView b = tv(text, 14, TEAL_DEEP, true);
+        b.setGravity(Gravity.CENTER);
+        b.setMinHeight(dp(48));
+        b.setPadding(dp(6), dp(12), dp(6), dp(12));
+        b.setBackground(ripple(rounded(SOFT2, dp(24), 0), accentAlpha(0x1A)));
+        feedback(b);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private View poemRow(final JSONObject root, final String[] p) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(12), dp(14), dp(12));
+        row.setBackground(ripple(rounded(CARD, dp(18), LINE), accentAlpha(0x14)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView title = tv(p[0], 16, INK, true);
+        texts.addView(title);
+        String first = p[5].split("\n")[0];
+        TextView meta = tv(p[2] + " · " + p[1] + " · " + p[4] + "  " + first,
+                12.5f, MUTED, false);
+        meta.setMaxLines(1);
+        meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        meta.setPadding(0, dp(3), 0, 0);
+        texts.addView(meta);
+        row.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (poemFav(root, "lib:" + p[0])) {
+            TextView star = tv("★", 16, TEAL_DEEP, true);
+            row.addView(star);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(8));
+        row.setLayoutParams(lp);
+        feedback(row);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showPoemDetail(root, p); }
+        });
+        return row;
+    }
+
+    private void showPoemDetail(final JSONObject root, final String[] p) {
+        final Dialog dialog = bottomSheet();
+        LinearLayout sheet = sheetLayout(dialog);
+        TextView title = tv(p[0], 24, INK, true);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(dp(4), dp(8), dp(4), 0);
+        sheet.addView(title);
+        TextView meta = tv(p[2] + " · " + p[1] + " · " + p[3] + " · " + p[4],
+                13, MUTED, false);
+        meta.setGravity(Gravity.CENTER);
+        meta.setPadding(0, dp(8), 0, dp(16));
+        sheet.addView(meta);
+        TextView body = tv(p[5], 17, INK, false);
+        body.setGravity(Gravity.CENTER);
+        body.setLineSpacing(dp(10), 1f);
+        sheet.addView(body);
+        TextView noteLabel = tv("注释", 14, TEAL_DEEP, true);
+        noteLabel.setPadding(dp(4), dp(20), 0, dp(4));
+        sheet.addView(noteLabel);
+        TextView note = tv(p[6], 14, MUTED, false);
+        note.setPadding(dp(4), 0, dp(4), 0);
+        note.setLineSpacing(dp(5), 1f);
+        sheet.addView(note);
+        TextView apprLabel = tv("赏析", 14, TEAL_DEEP, true);
+        apprLabel.setPadding(dp(4), dp(16), 0, dp(4));
+        sheet.addView(apprLabel);
+        TextView appr = tv(p[7], 14, MUTED, false);
+        appr.setPadding(dp(4), 0, dp(4), dp(8));
+        appr.setLineSpacing(dp(5), 1f);
+        sheet.addView(appr);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, dp(12), 0, dp(8));
+        final String key = "lib:" + p[0];
+        actions.addView(poemAction(poemFav(root, key) ? "★ 已收藏" : "☆ 收藏",
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                togglePoemFav(root, key); dialog.dismiss(); render();
+            }
+        }), chipLp());
+        actions.addView(poemAction("复制", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                copyText(p[0] + "\n" + p[2] + " · " + p[1] + "\n" + p[5]);
+            }
+        }), chipLp());
+        actions.addView(poemAction("分享", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                shareText(p[0] + "\n" + p[2] + " · " + p[1] + "\n" + p[5]);
+            }
+        }), chipLp());
+        sheet.addView(actions);
+        dialog.show();
+    }
+
+    private void copyText(String text) {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    getSystemService(CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("青悠记诗词", text));
+            toast("已复制");
+        } catch (Exception e) { toast("复制失败"); }
+    }
+
+    private void shareText(String text) {
+        Intent i = new Intent(Intent.ACTION_SEND);
+        i.setType("text/plain");
+        i.putExtra(Intent.EXTRA_TEXT, text);
+        try { startActivity(Intent.createChooser(i, "分享诗词")); }
+        catch (Exception e) { toast("无法打开分享"); }
     }
 
     // ----- 周复盘 / 洞察 -----
@@ -5869,7 +6438,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v2.3", new View.OnClickListener() {
+                "v2.4", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -5877,7 +6446,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v2.3 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v2.4 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -6785,6 +7354,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v2.4", "今日页按参考工作台临摹重做：英雄卡去掉装饰圆环，改为紧凑渐变卡（顶部时段·分类、大标题、还剩时长+白色完成胶囊、接下来两条、底部时间轴）；全部完成时改为紧凑卡，不再占满大半屏；日期标题加大、分段页签选中态改白底、清单与周条间距收紧；新增诗词模块：每日一句不重复（时令+星期选句）、唐诗宋词文库133首全文含注释赏析、名句144句，分类/搜索/收藏/历史；新增文学模块：每日哲思116句不重复、典故成语223条、古文精选47篇、名著金句65句，搜索/收藏/分享。"},
                 {"v2.3", "合并为单一版本，不再分普通版/开发者版；开发者参数中心与开发者工具改为隐藏入口：在设置「关于」里连点版本号 7 次开启开发者模式，入口出现在设置顶部，可在开发者工具里关闭。参数与数据全部保留。"},
                 {"v2.2", "今日安排完成/跳过保留显示（打勾灰显）；修复新建仅一次规划不显示；行为计时加「记一次」打点，取消需确认且记录保留；开发者版应用名统一为青悠记，设置顶部参数中心/开发者工具入口卡；英雄卡美工重做；前台提醒改顶部可关闭横幅，多个提醒排队逐条处理；新增 GitHub 私有仓库同步（默认关闭，Token 不进备份，冲突保留副本让你选）。"},
                 {"v2.1", "提醒按钮改名：现在去做 / 晚点提醒我 / 今天跳过，状态统一为已完成/已跳过/待处理；修复新建规划保存后立即在今日安排显示，周日期条原地切换那一天的安排（不跳日历）；新增开发者版（与普通版同名青悠记、包名不同可共存）：设置参数中心开放全部可调值（晚点/提前间隔、番茄、健康目标、字体/动画、热力图周数等）与按钮文案自定义、数据占用/重置模块等开发者选项。普通版设置保持简洁、参数用默认值。"},
@@ -9651,7 +10221,10 @@ public class MainActivity extends Activity {
      *  near-duplicate sizes. The timer clock (>=40) is the one exception. */
     private float typeTier(float sizeSp) {
         if (sizeSp >= 40) return sizeSp;
+        if (sizeSp >= 32) return 32f;
+        if (sizeSp >= 29) return 30f;
         if (sizeSp >= 24) return 28f;
+        if (sizeSp >= 21) return 22f;
         if (sizeSp >= 18) return 20f;
         if (sizeSp >= 14.5f) return 16f;
         return 13f;
@@ -9675,6 +10248,13 @@ public class MainActivity extends Activity {
         iv.setImageDrawable(d);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
         return iv;
+    }
+
+    /** Darken a color toward black (factor<1) for contrast-capped gradients. */
+    private int shade(int color, float factor) {
+        return Color.rgb((int) (Color.red(color) * factor),
+                (int) (Color.green(color) * factor),
+                (int) (Color.blue(color) * factor));
     }
 
     private GradientDrawable rounded(int fill, int radiusPx, int strokeColor) {
