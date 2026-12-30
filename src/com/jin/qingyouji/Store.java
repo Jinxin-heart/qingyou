@@ -46,26 +46,57 @@ public final class Store {
         return new File(ctx.getFilesDir(), "qingyouji.json");
     }
 
-    public static synchronized JSONObject load(Context ctx) {
+    /** Read a JSON file; on parse failure isolate the damaged file as
+     *  <name>.corrupt-<ts> instead of silently discarding it, so the data
+     *  can still be recovered by hand. Returns null when missing/damaged. */
+    private static JSONObject readJsonFile(File f) {
+        if (!f.exists()) return null;
         try {
-            File f = file(ctx);
-            if (f.exists()) {
-                FileInputStream in = new FileInputStream(f);
-                byte[] buf = new byte[(int) f.length()];
-                int read = 0;
-                while (read < buf.length) {
-                    int n = in.read(buf, read, buf.length - read);
-                    if (n < 0) break;
-                    read += n;
-                }
-                in.close();
-                JSONObject root = new JSONObject(new String(buf, 0, read, StandardCharsets.UTF_8));
-                ensure(root);
-                return root;
+            FileInputStream in = new FileInputStream(f);
+            byte[] buf = new byte[(int) f.length()];
+            int read = 0;
+            while (read < buf.length) {
+                int n = in.read(buf, read, buf.length - read);
+                if (n < 0) break;
+                read += n;
             }
-        } catch (Exception ignored) {
+            in.close();
+            String text = new String(buf, 0, read, StandardCharsets.UTF_8);
+            if (text.trim().isEmpty()) throw new JSONException("empty file");
+            return new JSONObject(text);
+        } catch (Exception e) {
+            File corrupt = new File(f.getParentFile(),
+                    f.getName() + ".corrupt-" + System.currentTimeMillis());
+            if (!f.renameTo(corrupt)) {
+                // rename failed: leave the original in place rather than
+                // deleting the only copy of the damaged data
+            }
+            return null;
         }
-        JSONObject root = new JSONObject();
+    }
+
+    /** Atomic write: tmp file in the same directory + fsync + rename over
+     *  the target (rename result checked). Returns success. */
+    private static boolean writeJsonFile(File f, JSONObject root) {
+        File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
+        try {
+            FileOutputStream out = new FileOutputStream(tmp);
+            out.write(root.toString().getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            out.getFD().sync();
+            out.close();
+            if (tmp.renameTo(f)) return true;
+            // some filesystems refuse to rename over an existing file
+            if (f.exists() && f.delete() && tmp.renameTo(f)) return true;
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static synchronized JSONObject load(Context ctx) {
+        JSONObject root = readJsonFile(file(ctx));
+        if (root == null) root = new JSONObject();
         ensure(root);
         return root;
     }
@@ -95,19 +126,31 @@ public final class Store {
         }
     }
 
-    public static synchronized void save(Context ctx, JSONObject root) {
-        try {
-            ensure(root);
-            File tmp = new File(ctx.getFilesDir(), "qingyouji.json.tmp");
-            FileOutputStream out = new FileOutputStream(tmp);
-            out.write(root.toString().getBytes(StandardCharsets.UTF_8));
-            out.flush();
-            out.close();
-            File f = file(ctx);
-            if (f.exists()) f.delete();
-            tmp.renameTo(f);
-        } catch (Exception ignored) {
-        }
+    public static synchronized boolean save(Context ctx, JSONObject root) {
+        ensure(root);
+        return writeJsonFile(file(ctx), root);
+    }
+
+    // ---------- pre-import snapshot (v4.3) ----------
+    private static File preImportFile(Context ctx) {
+        return new File(ctx.getFilesDir(), "qingyouji-pre-import.json");
+    }
+
+    /** Snapshot current data before an import overwrites it. */
+    public static synchronized boolean savePreImportSnapshot(Context ctx) {
+        return writeJsonFile(preImportFile(ctx), load(ctx));
+    }
+
+    public static synchronized boolean hasPreImportSnapshot(Context ctx) {
+        return preImportFile(ctx).exists();
+    }
+
+    /** Restore the pre-import snapshot; returns the restored root or null. */
+    public static synchronized JSONObject restorePreImportSnapshot(Context ctx) {
+        JSONObject root = readJsonFile(preImportFile(ctx));
+        if (root == null) return null;
+        ensure(root);
+        return save(ctx, root) ? root : null;
     }
 
     public static String newId() {
@@ -197,8 +240,9 @@ public final class Store {
     }
     /** system | light | dark */
     public static String themeMode(JSONObject s) {
-        String t = s.optString("theme", "system");
-        return ("light".equals(t) || "dark".equals(t)) ? t : "system";
+        // default theme is light (v4.3); system/dark only when chosen
+        String t = s == null ? "light" : s.optString("theme", "light");
+        return ("system".equals(t) || "dark".equals(t)) ? t : "light";
     }
     public static int accentIndex(JSONObject s) {
         int v = s.optInt("accent", 0);
@@ -557,7 +601,7 @@ public final class Store {
      */
     public static JSONObject rangeStats(JSONObject root, long fromMillis,
                                         long toMillis, long now) {
-        int done = 0, pending = 0, overdue = 0, skipped = 0;
+        int done = 0, pending = 0, overdue = 0, skipped = 0, future = 0;
         Map<String, Integer> cats = new LinkedHashMap<>();
         java.util.Set<String> historyKeys = new HashSet<>();
         JSONArray hist = history(root);
@@ -577,7 +621,7 @@ public final class Store {
             for (long occ : occurrencesIn(plan, fromMillis, toMillis)) {
                 if (historyKeys.contains(plan.optString("id") + "|" + occ)) continue;
                 pending++;
-                if (occ < now) overdue++;
+                if (occ < now) overdue++; else future++;
                 String cat = plan.optString("category", "其他");
                 Integer c = cats.get(cat);
                 cats.put(cat, c == null ? 1 : c + 1);
@@ -590,6 +634,10 @@ public final class Store {
             out.put("overdue", overdue);
             out.put("skipped", skipped);
             out.put("total", done + pending + skipped);
+            // completion-rate denominator counts only what is already due;
+            // future pending items are reported separately (v4.3)
+            out.put("future", future);
+            out.put("dueTotal", done + skipped + overdue);
             JSONObject cj = new JSONObject();
             for (Map.Entry<String, Integer> e : cats.entrySet()) {
                 cj.put(e.getKey(), e.getValue().intValue());
@@ -1266,7 +1314,38 @@ public final class Store {
         return plans(root).length() == 0 && history(root).length() == 0
                 && timers(root).length() == 0 && timings(root).length() == 0
                 && habits(root).length() == 0 && expenses(root).length() == 0
-                && notes(root).length() == 0 && countdowns(root).length() == 0;
+                && notes(root).length() == 0 && countdowns(root).length() == 0
+                && health(root).length() == 0 && workouts(root).length() == 0
+                && courses(root).length() == 0 && diary(root).length() == 0
+                && activeTimer(root) == null && activePomodoro(root) == null;
+    }
+
+    // ---------- sync backoff / circuit breaker (v4.3, pure logic) ----------
+    /** Auto-sync stops after this many consecutive failures until the user
+     *  syncs manually (or changes the sync target/token). */
+    public static final int SYNC_MAX_AUTO_FAILURES = 5;
+
+    /** Exponential backoff after n consecutive failures: 1,2,4,...60 min. */
+    public static long syncBackoffMs(int failCount) {
+        if (failCount <= 0) return 0;
+        int shift = Math.min(failCount - 1, 6);
+        return Math.min(60L * 60 * 1000, 60L * 1000 * (1L << shift));
+    }
+
+    /**
+     * Whether an automatic sync must be held back: an unresolved conflict
+     * blocks auto-sync until the user picks a side; failures back off
+     * exponentially and trip the breaker at SYNC_MAX_AUTO_FAILURES.
+     * Manual sync is never blocked.
+     */
+    public static boolean syncAutoBlocked(JSONObject cfg, long now) {
+        if (cfg == null) return false;
+        if (cfg.optBoolean("conflictPending", false)) return true;
+        int fails = cfg.optInt("syncFailCount", 0);
+        if (fails >= SYNC_MAX_AUTO_FAILURES) return true;
+        long lastFail = cfg.optLong("syncLastFailAt", 0);
+        return fails > 0 && lastFail > 0
+                && now < lastFail + syncBackoffMs(fails);
     }
 
     // ---------- sync config (separate private file; token never in data) ----------
@@ -1275,34 +1354,11 @@ public final class Store {
     }
 
     public static synchronized JSONObject loadSyncConfig(Context ctx) {
-        try {
-            File f = syncFile(ctx);
-            if (f.exists()) {
-                FileInputStream in = new FileInputStream(f);
-                byte[] buf = new byte[(int) f.length()];
-                int read = 0;
-                while (read < buf.length) {
-                    int n = in.read(buf, read, buf.length - read);
-                    if (n < 0) break;
-                    read += n;
-                }
-                in.close();
-                return new JSONObject(new String(buf, 0, read, StandardCharsets.UTF_8));
-            }
-        } catch (Exception ignored) {}
-        return new JSONObject();
+        JSONObject cfg = readJsonFile(syncFile(ctx));
+        return cfg == null ? new JSONObject() : cfg;
     }
 
-    public static synchronized void saveSyncConfig(Context ctx, JSONObject cfg) {
-        try {
-            File tmp = new File(ctx.getFilesDir(), "qingyouji-sync.json.tmp");
-            FileOutputStream out = new FileOutputStream(tmp);
-            out.write(cfg.toString().getBytes(StandardCharsets.UTF_8));
-            out.flush();
-            out.close();
-            File f = syncFile(ctx);
-            if (f.exists()) f.delete();
-            tmp.renameTo(f);
-        } catch (Exception ignored) {}
+    public static synchronized boolean saveSyncConfig(Context ctx, JSONObject cfg) {
+        return writeJsonFile(syncFile(ctx), cfg);
     }
 }

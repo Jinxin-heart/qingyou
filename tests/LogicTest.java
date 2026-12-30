@@ -76,8 +76,8 @@ public class LogicTest {
         JSONObject s = new JSONObject();
         check("settings sound default on", Store.soundOn(s));
         check("settings popup default on", Store.popupOn(s));
-        check("settings snooze default", Store.snoozeMinutes(s) >= 1);
-        check("settings weekStart valid", Store.weekStart(s) == 1 || Store.weekStart(s) == 7);
+        check("settings snooze default", Store.snoozeMinutes(s) == 30);
+        check("settings weekStart default Mon", Store.weekStart(s) == 1);
         check("accent default 0", Store.accentIndex(s) == 0);
         // sorted plans by due
         JSONObject r2 = new JSONObject(); JSONArray ps = new JSONArray();
@@ -85,7 +85,6 @@ public class LogicTest {
         r2.put("plans", ps);
         List<JSONObject> sorted = Store.sortedPlans(r2);
         check("sortedPlans order", "a".equals(sorted.get(0).optString("id")));
-        check("removeById", true);
         Store.removeById(ps, "a");
         check("removeById works", ps.length() == 1);
 
@@ -396,9 +395,110 @@ public class LogicTest {
         check("rangeStats done/skipped", rs.optInt("done") == 1 && rs.optInt("skipped") == 1);
         check("rangeStats pending/overdue", rs.optInt("pending") == 2 && rs.optInt("overdue") == 1);
         check("rangeStats categories", rs.optJSONObject("categories").optInt("工作") == 2);
+        check("rangeStats future pending", rs.optInt("future") == 1);
+        check("rangeStats dueTotal excludes future", rs.optInt("dueTotal") == 3);
         JSONObject rsMonth = Store.rangeStats(rsRoot, ts(2026, 12, 1, 0, 0),
                 ts(2027, 1, 1, 0, 0), ts(2027, 1, 1, 12, 0));
         check("rangeStats month bounds", rsMonth.optInt("total") == 3);
+
+        // v4.3: isDataEmpty covers every module + active timer/pomodoro
+        check("isDataEmpty bare root", Store.isDataEmpty(new JSONObject()));
+        String[] emptyKeys = {"health", "workouts", "courses", "diary",
+                "plans", "history", "timers", "timings", "habits",
+                "expenses", "notes", "countdowns"};
+        for (String k : emptyKeys) {
+            JSONObject r = new JSONObject();
+            r.put(k, new JSONArray().put(new JSONObject().put("id", "x")));
+            check("isDataEmpty false with " + k, !Store.isDataEmpty(r));
+        }
+        JSONObject atRoot = new JSONObject();
+        atRoot.put("activeTimer", new JSONObject().put("startedAt", due));
+        check("isDataEmpty false with activeTimer", !Store.isDataEmpty(atRoot));
+        JSONObject apRoot = new JSONObject();
+        apRoot.put("activePomodoro", new JSONObject().put("startedAt", due));
+        check("isDataEmpty false with activePomodoro", !Store.isDataEmpty(apRoot));
+        JSONObject idleRoot = new JSONObject();
+        idleRoot.put("activeTimer", new JSONObject());
+        idleRoot.put("activePomodoro", new JSONObject());
+        check("isDataEmpty true with idle timer/pomodoro", Store.isDataEmpty(idleRoot));
+        // scheduleEntriesOnDay on an empty day / empty root
+        check("scheduleEntriesOnDay empty root",
+                Store.scheduleEntriesOnDay(new JSONObject(), Store.startOfDay(due)).isEmpty());
+        JSONObject onceRoot = new JSONObject();
+        onceRoot.put("plans", new JSONArray().put(plan(due, "once")));
+        onceRoot.put("history", new JSONArray());
+        check("scheduleEntriesOnDay empty day",
+                Store.scheduleEntriesOnDay(onceRoot,
+                        Store.startOfDay(due) + 86400000L).isEmpty());
+        check("scheduleEntriesOnDay due day has entry",
+                Store.scheduleEntriesOnDay(onceRoot,
+                        Store.startOfDay(due)).size() == 1);
+        // default theme is light
+        check("theme default light", "light".equals(Store.themeMode(new JSONObject())));
+        check("theme invalid light",
+                "light".equals(Store.themeMode(new JSONObject().put("theme", "bogus"))));
+        check("theme system kept",
+                "system".equals(Store.themeMode(new JSONObject().put("theme", "system"))));
+        check("theme dark kept",
+                "dark".equals(Store.themeMode(new JSONObject().put("theme", "dark"))));
+        // sync backoff / breaker / conflict gate (pure)
+        check("backoff 0 fails", Store.syncBackoffMs(0) == 0);
+        check("backoff 1min", Store.syncBackoffMs(1) == 60000L);
+        check("backoff doubles", Store.syncBackoffMs(3) == 240000L);
+        check("backoff capped 60min", Store.syncBackoffMs(20) == 3600000L);
+        long syncNow = 100000000L;
+        JSONObject failCfg = new JSONObject().put("syncFailCount", 2)
+                .put("syncLastFailAt", syncNow);
+        check("auto blocked during backoff", Store.syncAutoBlocked(failCfg, syncNow + 1000));
+        check("auto allowed after backoff",
+                !Store.syncAutoBlocked(failCfg, syncNow + Store.syncBackoffMs(2) + 1));
+        JSONObject breakerCfg = new JSONObject()
+                .put("syncFailCount", Store.SYNC_MAX_AUTO_FAILURES)
+                .put("syncLastFailAt", syncNow);
+        check("breaker blocks auto", Store.syncAutoBlocked(breakerCfg,
+                syncNow + 365L * 86400000));
+        JSONObject conflictCfg = new JSONObject().put("conflictPending", true);
+        check("conflict blocks auto", Store.syncAutoBlocked(conflictCfg, syncNow));
+        check("clean cfg not blocked", !Store.syncAutoBlocked(new JSONObject(), syncNow));
+        // load/save round trip + corrupt file isolation (stub Context -> /tmp)
+        android.content.Context ctx = new android.content.Context();
+        java.io.File dataFile = new java.io.File(ctx.getFilesDir(), "qingyouji.json");
+        JSONObject saveRoot = new JSONObject();
+        saveRoot.put("plans", new JSONArray().put(plan(due, "once")));
+        check("save returns true", Store.save(ctx, saveRoot));
+        JSONObject loaded = Store.load(ctx);
+        check("load-save round trip plans",
+                Store.plans(loaded).length() == 1
+                        && "p1".equals(Store.plans(loaded).optJSONObject(0).optString("id")));
+        check("load-save round trip hash",
+                Store.dataHash(loaded).equals(Store.dataHash(saveRoot)));
+        java.io.FileOutputStream corruptOut = new java.io.FileOutputStream(dataFile);
+        corruptOut.write("{not json!!".getBytes("UTF-8"));
+        corruptOut.close();
+        JSONObject afterCorrupt = Store.load(ctx);
+        check("corrupt load returns empty root", Store.isDataEmpty(afterCorrupt));
+        boolean corruptKept = false;
+        java.io.File[] tmpFiles = ctx.getFilesDir().listFiles();
+        if (tmpFiles != null) {
+            for (java.io.File f : tmpFiles) {
+                if (f.getName().startsWith("qingyouji.json.corrupt-")) {
+                    corruptKept = true;
+                    f.delete();
+                }
+            }
+        }
+        check("corrupt file isolated not deleted", corruptKept);
+        check("corrupt original moved away", !dataFile.exists());
+        // pre-import snapshot round trip
+        Store.save(ctx, saveRoot);
+        check("pre-import snapshot saved", Store.savePreImportSnapshot(ctx)
+                && Store.hasPreImportSnapshot(ctx));
+        Store.save(ctx, new JSONObject());
+        JSONObject restored = Store.restorePreImportSnapshot(ctx);
+        check("pre-import snapshot restored",
+                restored != null && Store.plans(restored).length() == 1);
+        dataFile.delete();
+        new java.io.File(ctx.getFilesDir(), "qingyouji-pre-import.json").delete();
         System.out.println("RESULT pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);
     }

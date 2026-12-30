@@ -540,7 +540,11 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) {
                 // contextual create: module list pages open their own
                 // add sheet directly; roots open the create menu
-                if (currentTab == 6 || currentTab == 7 || currentTab == 11
+                if (currentTab == 1) {
+                    showPlanEditor(null, selectedDay);
+                } else if (currentTab == 10) {
+                    showTimerDialog(null, 0);
+                } else if (currentTab == 6 || currentTab == 7 || currentTab == 11
                         || currentTab == 13 || currentTab == 14
                         || currentTab == 15) {
                     pendingOpenForm = true;
@@ -563,7 +567,7 @@ public class MainActivity extends Activity {
         TextView title = tv("新建", 20, INK, true);
         title.setPadding(dp(2), 0, dp(2), dp(2));
         sheet.addView(title);
-        TextView sub = tv("选一个开始", 13, MUTED, false);
+        TextView sub = tv("", 13, MUTED, false);
         sub.setPadding(dp(2), 0, dp(2), dp(16));
         sheet.addView(sub);
         Object[][] items = {
@@ -672,6 +676,9 @@ public class MainActivity extends Activity {
     }
 
     private void render() {
+        if (fabBtn != null) fabBtn.setContentDescription(
+                currentTab == 1 ? "新建规划"
+                        : currentTab == 10 ? "新建快捷提醒" : "新建");
         if (fabBtn != null) fabBtn.setVisibility(
                 (currentTab == 0 || currentTab == 4 || currentTab == 1
                         || currentTab == 10 || currentTab == 14
@@ -702,8 +709,8 @@ public class MainActivity extends Activity {
         else if (currentTab == 14) renderCountdowns(root);
         else if (currentTab == 15) renderNotes(root);
         else if (currentTab == 16) renderWeekly(root);
-        else if (currentTab == 23) renderHub(root, 1, "专注", "番茄、习惯、计时、学习");
-        else if (currentTab == 24) renderHub(root, 2, "记录", "复盘、记账、随手记、身体");
+        else if (currentTab == 23) renderHub(root, 1, "专注", null);
+        else if (currentTab == 24) renderHub(root, 2, "记录", null);
         else if (currentTab == 25) renderAllModules(root);
         else if (currentTab == 19) renderPoetry(root);
         else if (currentTab == 20) renderLiterature(root);
@@ -743,6 +750,7 @@ public class MainActivity extends Activity {
     private void scheduleAutoPushCheck() {
         JSONObject cfg = Store.loadSyncConfig(this);
         if (!GitHubSync.isConfigured(cfg) || !cfg.optBoolean("autoPush", true)) return;
+        if (Store.syncAutoBlocked(cfg, System.currentTimeMillis())) return;
         if (pendingAutoPush != null) mainHandler.removeCallbacks(pendingAutoPush);
         pendingAutoPush = new Runnable() {
             @Override public void run() {
@@ -918,7 +926,7 @@ public class MainActivity extends Activity {
             doneBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     Scheduler.completePlan(MainActivity.this, cur.optString("id"));
-                    toast("已完成，保留在今天安排里");
+                    toast("已完成");
                     render();
                 }
             });
@@ -1148,7 +1156,7 @@ public class MainActivity extends Activity {
         if (!schedIsToday) {
             if (dayEntries.isEmpty()) {
                 content.addView(emptyCard(R.drawable.ic_leaf,
-                        "这一天还没有安排", "点下面为这一天新建一条规划"));
+                        "这一天还没有安排", "新建规划"));
             } else {
                 for (JSONObject e : dayEntries) content.addView(scheduleRow(e, now));
             }
@@ -1401,7 +1409,7 @@ public class MainActivity extends Activity {
                 if ("test".equals(type)) Scheduler.cancelTest(MainActivity.this);
                 else if ("timer".equals(type)) Scheduler.completeTimer(MainActivity.this, id);
                 else Scheduler.completePlan(MainActivity.this, id);
-                toast("已完成，保留在今天安排里");
+                toast("已完成");
                 afterBannerAction();
             }
         }));
@@ -1425,7 +1433,7 @@ public class MainActivity extends Activity {
                 if ("test".equals(type)) Scheduler.cancelTest(MainActivity.this);
                 else if ("timer".equals(type)) Scheduler.skipTimer(MainActivity.this, id);
                 else Scheduler.skipPlan(MainActivity.this, id);
-                toast("好，今天跳过它");
+                toast("已跳过");
                 afterBannerAction();
             }
         }));
@@ -1924,11 +1932,11 @@ public class MainActivity extends Activity {
         circle.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (due >= Store.startOfDay(now) + 24L * 3600 * 1000) {
-                    toast("这是之后的一次，到那天再完成");
+                    toast("还没到时间");
                     return;
                 }
                 Scheduler.completePlan(MainActivity.this, p.optString("id"));
-                toast("已完成，保留在今天安排里");
+                toast("已完成");
                 render();
             }
         });
@@ -2090,6 +2098,7 @@ public class MainActivity extends Activity {
         back.setGravity(Gravity.CENTER);
         back.setPadding(0, 0, 0, dp(3));
         back.setBackground(ripple(rounded(0, dp(20), 0), accentAlpha(0x1A)));
+        back.setContentDescription("返回");
         feedback(back);
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { goBackPage(); }
@@ -2103,11 +2112,13 @@ public class MainActivity extends Activity {
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(t);
-        TextView s = tv(sub, 13, MUTED, false);
-        s.setSingleLine(true);
-        s.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        s.setPadding(0, dp(2), 0, 0);
-        texts.addView(s);
+        if (sub != null && !sub.isEmpty()) {
+            TextView s = tv(sub, 13, MUTED, false);
+            s.setSingleLine(true);
+            s.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            s.setPadding(0, dp(2), 0, 0);
+            texts.addView(s);
+        }
         head.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         content.addView(head);
@@ -2241,7 +2252,7 @@ public class MainActivity extends Activity {
                     16, ON_ACCENT, true);
             bt.setPadding(0, 0, 0, 0);
             banner.addView(bt);
-            TextView bs = tv("点这里查看 / 结束确认", 12.5f, ON_ACCENT, false);
+            TextView bs = tv("查看 / 结束", 12.5f, ON_ACCENT, false);
             bs.setPadding(0, dp(3), 0, 0);
             banner.addView(bs);
             feedback(banner);
@@ -2263,10 +2274,10 @@ public class MainActivity extends Activity {
                 {R.drawable.ic_edit, "每日复盘",
                         diary == null ? "今天还没写" : diary.optString("mood") + " 已记录", 8},
                 {R.drawable.ic_timer, "行为计时",
-                        activeT2 == null ? "统计投入时长"
+                        activeT2 == null ? "今日 " + fmtDurationCn(Store.timingTotalSeconds(root, Store.startOfDay(now), now + 1))
                                 : "计时中 · " + activeT2.optString("title"), 9},
                 {R.drawable.ic_bell, "快捷提醒",
-                        timerCount == 0 ? "喝水 / 活动 / 护眼"
+                        timerCount == 0 ? "无进行中"
                                 : timerCount + " 个进行中", 10}};
         LinearLayout group = new LinearLayout(this);
         group.setOrientation(LinearLayout.VERTICAL);
@@ -2343,7 +2354,7 @@ public class MainActivity extends Activity {
 
     private String healthSub(JSONObject root, long now) {
         JSONObject h = Store.healthForDay(root, now);
-        if (h == null) return "点进来记录今天";
+        if (h == null) return "今天还没记";
         return "喝水 " + h.optInt("water") + " 杯 · 睡眠 " + fmtSleep(h);
     }
 
@@ -2354,7 +2365,7 @@ public class MainActivity extends Activity {
 
     private String studySub(JSONObject root, long now) {
         JSONArray courses = Store.courses(root);
-        if (courses.length() == 0) return "添加课程或目标";
+        if (courses.length() == 0) return "0 门课程";
         JSONObject c = courses.optJSONObject(0);
         String s = c.optString("title") + " " + Store.coursePercent(c) + "%";
         if (c.optLong("examAt") > 0) {
@@ -2442,11 +2453,11 @@ public class MainActivity extends Activity {
         }
         return new Object[][]{
             {0, R.drawable.ic_today, "今日", todayLeft == 0
-                    ? "今天都安排好了" : "还有 " + todayLeft + " 件待处理", 0, false},
-            {0, R.drawable.ic_list, "全部规划", "搜索、筛选所有规划", 4, false},
-            {0, R.drawable.ic_calendar, "日历统计", "完成情况与过往记录", 1, false},
+                    ? "今天无待办" : "还有 " + todayLeft + " 件待处理", 0, false},
+            {0, R.drawable.ic_list, "全部规划", Store.plans(root).length() + " 条", 4, false},
+            {0, R.drawable.ic_calendar, "日历统计", "本周完成 " + Store.rangeStats(root, Store.weekStartOf(now, Store.weekStart(Store.settings(root))), Store.weekStartOf(now, Store.weekStart(Store.settings(root))) + 7L * 24 * 3600 * 1000, now).optInt("done") + "/" + Store.rangeStats(root, Store.weekStartOf(now, Store.weekStart(Store.settings(root))), Store.weekStartOf(now, Store.weekStart(Store.settings(root))) + 7L * 24 * 3600 * 1000, now).optInt("dueTotal"), 1, false},
             {0, R.drawable.ic_bell, "快捷提醒", shortCount == 0
-                    ? "喝水 / 活动 / 护眼" : shortCount + " 个进行中", 10, shortCount > 0},
+                    ? "无进行中" : shortCount + " 个进行中", 10, shortCount > 0},
             {0, R.drawable.ic_calendar_add, "倒数日", countdownSummary(root, now), 14, false},
             {1, R.drawable.ic_timer, "番茄专注", pomodoroSummary(root), 12,
                     Store.activePomodoro(root) != null},
@@ -2455,23 +2466,23 @@ public class MainActivity extends Activity {
             {1, R.drawable.ic_list, "学习", studySub(root, now), 7, false},
             {2, R.drawable.ic_edit, "每日复盘",
                     diary == null ? "今天还没写" : diary.optString("mood") + " 已记录", 8, false},
-            {2, R.drawable.ic_activity, "周复盘", "本周计划、专注、习惯与支出汇总", 16, false},
+            {2, R.drawable.ic_activity, "周复盘", "本周", 16, false},
             {2, R.drawable.ic_grid, "记账", moneySummary(root, now), 13, false},
             {2, R.drawable.ic_edit, "随手记", Store.notes(root).length() == 0
-                    ? "想法先记下来，再转规划"
-                    : Store.notes(root).length() + " 条想法暂存", 15, false},
+                    ? "0 条"
+                    : Store.notes(root).length() + " 条", 15, false},
             {2, R.drawable.ic_moon, "健康记录", healthSub(root, now), 5, false},
             {2, R.drawable.ic_activity, "健身记录", gymSub(root, now), 6, false},
-            {3, R.drawable.ic_leaf, "诗词", "每日一句 · 唐诗宋词文库", 19, false},
+            {3, R.drawable.ic_leaf, "诗词", "唐诗宋词 " + Poems.LIBRARY.length + " 首", 19, false},
             {3, R.drawable.ic_sun, "哲思", "每日哲思", 100, false},
             {3, R.drawable.ic_edit, "典故", "典故成语", 101, false},
             {3, R.drawable.ic_list, "古文", "古文精选", 102, false},
             {3, R.drawable.ic_leaf, "金句", "名著金句", 103, false},
-            {4, R.drawable.ic_settings, "设置", "提醒、主题、备份与健康检查", 3, false},
+            {4, R.drawable.ic_settings, "设置", "提醒 · 主题 · 备份", 3, false},
         };
     }
     private static final String[] MODULE_GROUPS =
-            {"规划日程", "专注自律", "记录生活", "文化阅读", "系统"};
+            {"规划", "专注", "记录", "阅读", "系统"};
 
     private int moduleIconColor(int tab) {
         switch (tab) {
@@ -2605,7 +2616,7 @@ public class MainActivity extends Activity {
     /** 全部: every module visible, grouped list with live summaries + search. */
     private void renderAllModules(final JSONObject root) {
         long now = System.currentTimeMillis();
-        tabHead("全部", "所有功能都在这里", true);
+        tabHead("全部", null, true);
         final EditText searchIn = textInput("搜功能…", moduleQuery);
         searchIn.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -2635,7 +2646,7 @@ public class MainActivity extends Activity {
         }
         if (lastGroup == -1) {
             content.addView(emptyCard(R.drawable.ic_search,
-                    "没找到这个功能", "换个关键词试试"));
+                    "没找到这个功能", ""));
         }
     }
 
@@ -2657,6 +2668,10 @@ public class MainActivity extends Activity {
             seg.setMinHeight(dp(48));
             if (selected) seg.setBackground(rounded(darkMode ? LINE : CARD, dp(12), 0));
             else seg.setBackground(ripple(rounded(0, dp(12), 0), accentAlpha(0x14)));
+            seg.setSelected(selected);
+            seg.setContentDescription(names[i] + (selected ? "，已选中" : ""));
+            if (Build.VERSION.SDK_INT >= 30)
+                seg.setStateDescription(selected ? "已选中" : null);
             feedback(seg);
             seg.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { if (tab != currentTab) switchTab(tab); }
@@ -2677,7 +2692,7 @@ public class MainActivity extends Activity {
     private void renderHealth(final JSONObject root) {
         final long now = System.currentTimeMillis();
         if (healthDay == 0) healthDay = Store.startOfDay(now);
-        subPageHead("健康记录", "睡眠、步数、喝水、体重，只存本地");
+        subPageHead("健康记录", Store.fmtDate(healthDay));
         final JSONObject h = Store.healthForDay(root, healthDay);
 
         LinearLayout card = formCard();
@@ -2818,7 +2833,7 @@ public class MainActivity extends Activity {
             content.addView(rowCard);
         }
         if (!any) content.addView(emptyCard(R.drawable.ic_moon,
-                "还没有健康记录", "从今天开始，喝一杯水点一下 +1"));
+                "还没有健康记录", ""));
     }
 
     private void adjustWater(JSONObject root, int delta) {
@@ -2833,7 +2848,7 @@ public class MainActivity extends Activity {
 
     private void renderGym(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead("健身记录", "记录每一次训练，看本周坚持了多少");
+        subPageHead("健身记录", "本周 " + Store.workoutWeekStats(root, now)[0] + " 次 · " + Store.workoutWeekStats(root, now)[1] + " 分钟");
         int[] stats = Store.workoutWeekStats(root, now);
         LinearLayout statsRow = new LinearLayout(this);
         statsRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2917,7 +2932,7 @@ public class MainActivity extends Activity {
         JSONArray arr = Store.workouts(root);
         if (arr.length() == 0) {
             content.addView(emptyCard(R.drawable.ic_activity,
-                    "还没有训练记录", "练完一次，回来记一笔"));
+                    "还没有训练记录", "添加训练"));
         }
         for (int i = arr.length() - 1; i >= 0; i--) {
             final JSONObject rec = arr.optJSONObject(i);
@@ -2989,7 +3004,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
         Store.save(this, root);
         Scheduler.rescheduleAll(this);
-        toast("已建规划：" + Store.fmtDateTime(due));
+        toast("已添加 · " + Store.fmtDateTime(due));
         render();
     }
 
@@ -2997,11 +3012,11 @@ public class MainActivity extends Activity {
 
     private void renderStudy(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead("学习", "课程进度、考试倒计时、复习提醒");
+        subPageHead("学习", Store.courses(root).length() + " 门课程");
         JSONArray arr = Store.courses(root);
         if (arr.length() == 0) {
             content.addView(emptyCard(R.drawable.ic_list,
-                    "还没有课程或目标", "点「添加课程 / 目标」，如「高数 12 章」"));
+                    "还没有课程", "添加课程"));
         }
         for (int i = 0; i < arr.length(); i++) {
             final JSONObject c = arr.optJSONObject(i);
@@ -3128,7 +3143,7 @@ public class MainActivity extends Activity {
                                         Math.max(1, editingCourse.optInt("done")),
                                         Math.min(100000, parseNum(totalIn, 10))));
                                 editCourseId = null;
-                                toast("已保存，进度保留");
+                                toast("已保存");
                             } else {
                                 JSONObject c = new JSONObject();
                                 c.put("id", Store.newId());
@@ -3139,7 +3154,7 @@ public class MainActivity extends Activity {
                                 c.put("examAt", 0);
                                 c.put("createdAt", now);
                                 Store.courses(root).put(c);
-                                toast("已添加，点「设目标日」加倒计时");
+                                toast("已添加");
                             }
                         } catch (Exception ignored) {}
                         saveAndRender(root);
@@ -3162,7 +3177,7 @@ public class MainActivity extends Activity {
 
     private void renderDiary(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead("每日复盘", "一句话日记，记下今天的心情");
+        subPageHead("每日复盘", Store.diary(root).length() + " 条");
         final JSONObject today = Store.diaryForDay(root, now);
         final String[] moods = {"😊 开心", "🙂 平稳", "💪 充实", "😴 疲惫", "😟 焦虑"};
         final String[] picked = {today == null ? moods[1] : today.optString("mood", moods[1])};
@@ -3236,7 +3251,7 @@ public class MainActivity extends Activity {
             content.addView(rowCard);
         }
         if (!any) content.addView(emptyCard(R.drawable.ic_edit,
-                "还没有过往复盘", "坚持每天一句话，回头看很有意思"));
+                "还没有复盘", ""));
     }
 
     // ---------- 行为计时器 (v1.7) ----------
@@ -3263,7 +3278,7 @@ public class MainActivity extends Activity {
 
     private void renderFocusTimer(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead("行为计时", "正计时记录投入，倒计时专注一段");
+        subPageHead("行为计时", "今日 " + fmtDurationCn(Store.timingTotalSeconds(root, Store.startOfDay(now), now + 1)));
         final JSONObject active = Store.activeTimer(root);
         if (active != null) {
             final boolean countdown = "countdown".equals(active.optString("mode"));
@@ -3293,8 +3308,8 @@ public class MainActivity extends Activity {
                                 (active.optLong("endsAt") - n) / 1000);
                         clock.setText(fmtDuration(remain));
                         hint.setText(remain > 0
-                                ? Store.fmtTime(active.optLong("endsAt")) + " 结束，到点会弹窗提醒"
-                                : "时间到，点下面确认保存");
+                                ? Store.fmtTime(active.optLong("endsAt")) + " 结束"
+                                 : "时间到，待确认");
                     } else {
                         clock.setText(fmtDuration(activeElapsedSec(active, n)));
                         hint.setText(Store.fmtTime(active.optLong("startedAt"))
@@ -3343,7 +3358,7 @@ public class MainActivity extends Activity {
                                             System.currentTimeMillis());
                                     if (elapsed >= 0) {
                                         Store.save(MainActivity.this, r);
-                                        toast("已记一次 · 已用 " + fmtDuration(elapsed));
+                                        toast("已记一次 · " + fmtDuration(elapsed));
                                     }
                                     render();
                                 }
@@ -3484,7 +3499,7 @@ public class MainActivity extends Activity {
         JSONArray arr = Store.timings(root);
         if (arr.length() == 0) {
             content.addView(emptyCard(R.drawable.ic_timer,
-                    "还没有计时记录", "开始一次计时，结束确认后会出现在这里"));
+                    "还没有计时记录", ""));
         }
         for (int i = arr.length() - 1; i >= 0; i--) {
             final JSONObject rec = arr.optJSONObject(i);
@@ -3612,7 +3627,7 @@ public class MainActivity extends Activity {
                             Store.save(MainActivity.this, r);
                             Scheduler.rescheduleAll(MainActivity.this);
                         }
-                        toast("已取消，记录已保留");
+                        toast("已取消");
                         render();
                     }
                 });
@@ -3741,7 +3756,7 @@ public class MainActivity extends Activity {
 
     private String countdownSummary(JSONObject root, long now) {
         java.util.List<JSONObject> list = Store.sortedCountdowns(root);
-        if (list.isEmpty()) return "生日、考试、纪念日倒计时";
+        if (list.isEmpty()) return "0 个";
         JSONObject o = list.get(0);
         long d = Store.countdownDays(o, now);
         return o.optString("title") + (d >= 0 ? " 还有 " + d + " 天" : " 已过 " + (-d) + " 天");
@@ -3760,7 +3775,7 @@ public class MainActivity extends Activity {
         long d = Store.countdownDays(o, now);
         LinearLayout card = cardLayout();
         card.setBackground(ripple(rounded(ACCENT_FILL, dp(16), 0), 0x33FFFFFF));
-        TextView t = tv("📌 " + o.optString("title"), 16, ON_ACCENT, true);
+        TextView t = tv("置顶 · " + o.optString("title"), 16, ON_ACCENT, true);
         t.setPadding(0, 0, 0, 0);
         card.addView(t);
         TextView s = tv(d > 0 ? "还有 " + d + " 天 · " + Store.fmtDate(o.optLong("date"))
@@ -3880,11 +3895,11 @@ public class MainActivity extends Activity {
 
     private void renderHabits(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead("习惯打卡", "小步坚持，连续天数和热力图都记着");
+        subPageHead("习惯打卡", Store.habits(root).length() + " 个习惯");
         JSONArray a = Store.habits(root);
         if (a.length() == 0) {
             content.addView(emptyCard(R.drawable.ic_check,
-                    "还没有习惯", "点「添加习惯」开始，比如早睡、背单词、练字"));
+                    "还没有习惯", "添加习惯"));
         }
         for (int i = 0; i < a.length(); i++) {
             final JSONObject h = a.optJSONObject(i);
@@ -3925,7 +3940,7 @@ public class MainActivity extends Activity {
             checkBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     boolean on = Store.toggleHabitCheck(h, now);
-                    toast(on ? "打卡成功" : "已取消今日打卡");
+                    toast(on ? "已打卡" : "已取消打卡");
                     saveAndRender(root);
                 }
             });
@@ -3991,7 +4006,7 @@ public class MainActivity extends Activity {
                                 editingHabit.put("weeklyTarget", clamp(
                                         (int) parseNum(weeklyIn, 7), 1, 7));
                                 editHabitId = null;
-                                toast("已保存，打卡记录保留");
+                                toast("已保存");
                             } else {
                                 JSONObject h = new JSONObject();
                                 h.put("id", Store.newId());
@@ -4017,7 +4032,7 @@ public class MainActivity extends Activity {
 
     private void renderPomodoro(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead("番茄专注", "专注一段、休息一会儿，自动轮换");
+        subPageHead("番茄专注", "");
         final JSONObject active = Store.activePomodoro(root);
         if (active != null) {
             final boolean isBreak = "break".equals(active.optString("phase"));
@@ -4048,8 +4063,8 @@ public class MainActivity extends Activity {
                     clock.setText(fmtDuration(remain));
                     hint.setText(remain > 0
                             ? Store.fmtTime(active.optLong("endsAt"))
-                                    + (isBreak ? " 休息结束" : " 专注结束") + "，到点弹窗提醒"
-                            : "时间到，点下面进入下一段");
+                                    + (isBreak ? " 休息结束" : " 专注结束")
+                             : "时间到，待确认");
                     clock.postDelayed(tick[0], 500);
                 }
             };
@@ -4217,7 +4232,7 @@ public class MainActivity extends Activity {
                     clearPomodoro(root, a);
                     Store.save(this, root);
                     Scheduler.rescheduleAll(this);
-                    toast("全部轮次完成，干得漂亮");
+                    toast("已完成");
                     render();
                     return;
                 }
@@ -4267,7 +4282,7 @@ public class MainActivity extends Activity {
 
     private void renderMoney(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead("记账", "随手记一笔，月底看得清");
+        subPageHead("记账", "本月支出 ¥" + fmtMoney(Store.expenseMonthTotals(root, now)[0]));
         long[] totals = Store.expenseMonthTotals(root, now);
         int budgetYuan = Store.settings(root).optInt("monthlyBudget", 0);
         LinearLayout statsRow = new LinearLayout(this);
@@ -4415,7 +4430,7 @@ public class MainActivity extends Activity {
         JSONArray arr = Store.expenses(root);
         if (arr.length() == 0) {
             content.addView(emptyCard(R.drawable.ic_list,
-                    "还没有账目", "点「记一笔」记下第一笔"));
+                    "还没有账目", "记一笔"));
         }
         int shown = 0;
         for (int i = arr.length() - 1; i >= 0 && shown < 60; i--) {
@@ -4480,12 +4495,12 @@ public class MainActivity extends Activity {
 
     private void renderCountdowns(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        tabHead("规划", "倒数日 · 重要的日子，提前惦记", false);
+        tabHead("规划", "倒数日 · " + Store.sortedCountdowns(root).size() + " 个", false);
         content.addView(planSegment(14));
         java.util.List<JSONObject> list = Store.sortedCountdowns(root);
         if (list.isEmpty()) {
             content.addView(emptyCard(R.drawable.ic_calendar_add,
-                    "还没有倒数日", "点「添加倒数日」，记下生日、考试、纪念日"));
+                    "还没有倒数日", "添加倒数日"));
         }
         for (final JSONObject o : list) {
             long d = Store.countdownDays(o, now);
@@ -4495,7 +4510,7 @@ public class MainActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout texts = new LinearLayout(this);
             texts.setOrientation(LinearLayout.VERTICAL);
-            TextView t = tv((o.optBoolean("pinned") ? "📌 " : "")
+            TextView t = tv((o.optBoolean("pinned") ? "置顶 · " : "")
                     + o.optString("title"), 17, INK, true);
             t.setPadding(0, 0, 0, 0);
             texts.addView(t);
@@ -4639,7 +4654,7 @@ public class MainActivity extends Activity {
 
     private void renderNotes(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead("随手记", "想法先扔进来，之后转成规划");
+        subPageHead("随手记", Store.notes(root).length() + " 条");
         LinearLayout form = formCard();
         form.addView(formLabel("记一个想法"));
         final EditText textIn = modernInput("如 周末去爬山 / 给小说加个伏笔…",
@@ -4750,8 +4765,8 @@ public class MainActivity extends Activity {
         }
         if (shown == 0) {
             content.addView(emptyCard(R.drawable.ic_edit,
-                    noteQuery.isEmpty() ? "还没有想法" : "没搜到",
-                    "随手记，之后再整理成规划"));
+                    noteQuery.isEmpty() ? "还没有随手记" : "没搜到",
+                    noteQuery.isEmpty() ? "添加随手记" : ""));
         }
     }
 
@@ -4881,7 +4896,7 @@ public class MainActivity extends Activity {
 
     private void renderPoetry(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead("诗词", "每日一句 · 唐诗宋词文库 " + Poems.LIBRARY.length + " 首");
+        subPageHead("诗词", "唐诗宋词 " + Poems.LIBRARY.length + " 首");
         final String[] poem = poemOffset == 0 ? todayPoem(root, now)
                 : Poems.pickDaily(now, poemPushedSet(root), poemOffset);
         LinearLayout hero = new LinearLayout(this);
@@ -5152,7 +5167,7 @@ public class MainActivity extends Activity {
         final String[] f = raw.split("\\|", -1);
         String kindName = "philo".equals(kind) ? "每日哲思" : "idiom".equals(kind)
                 ? "典故成语" : "classic".equals(kind) ? "古文精选" : "名著金句";
-        subPageHead(kindName, "点左上角或按返回回到列表");
+        subPageHead(kindName, "");
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(22), dp(24), dp(22), dp(24));
@@ -5219,8 +5234,7 @@ public class MainActivity extends Activity {
 
     private void renderLiterature(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead(new String[]{"哲思", "典故", "古文", "金句"}[litSection],
-                "哲思 · 典故 · 古文 · 金句");
+        subPageHead(new String[]{"哲思", "典故", "古文", "金句"}[litSection], "");
         String[] names = {"每日哲思", "典故成语", "古文精选", "名著金句"};
         LinearLayout seg = new LinearLayout(this);
         seg.setOrientation(LinearLayout.HORIZONTAL);
@@ -5279,7 +5293,7 @@ public class MainActivity extends Activity {
             if (shown >= 400) break;
         }
         if (shown == 0) {
-            content.addView(emptyCard(R.drawable.ic_search, "没搜到", "换个关键词试试"));
+            content.addView(emptyCard(R.drawable.ic_search, "没搜到", ""));
         } else {
             TextView cnt = tv("共 " + shown + " 条", 12, FAINT, false);
             cnt.setGravity(Gravity.CENTER);
@@ -5379,7 +5393,7 @@ public class MainActivity extends Activity {
     private void renderPoemDetail(final JSONObject root) {
         if (detailPoem == null || detailPoem.length < 6) { currentTab = 19; renderPoetry(root); return; }
         final String[] p = detailPoem;
-        subPageHead("诗词", "点左上角或按返回回到文库");
+        subPageHead("诗词", "");
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setPadding(dp(22), dp(26), dp(22), dp(24));
@@ -5452,7 +5466,7 @@ public class MainActivity extends Activity {
 
     private void renderWeekly(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead("周复盘", "这一周，你都做了什么");
+        subPageHead("周复盘", "");
         long startToday = Store.startOfDay(now);
         long weekFrom = startToday - 6L * 24 * 3600 * 1000;
         int done = 0, skipped = 0;
@@ -5557,7 +5571,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("习惯热力（本周打卡）"));
         if (habitTotal == 0) {
             content.addView(emptyCard(R.drawable.ic_check,
-                    "还没有习惯", "去「专注」页的习惯打卡添加"));
+                    "还没有习惯", "添加习惯"));
         }
         for (int i = 0; i < habitTotal; i++) {
             JSONObject h = Store.habits(root).optJSONObject(i);
@@ -5580,7 +5594,7 @@ public class MainActivity extends Activity {
     // ---------- 全部规划 ----------
 
     private void renderAll(final JSONObject root) {
-        tabHead("规划", "全部规划 · 搜索、筛选所有规划", false);
+        tabHead("规划", "全部规划 · " + Store.plans(root).length() + " 条", false);
         content.addView(planSegment(4));
         final List<JSONObject> plans = Store.sortedPlans(root);
         TextView sub = tv(plans.isEmpty() ? "还没有规划"
@@ -5693,8 +5707,7 @@ public class MainActivity extends Activity {
                 if (filtered.isEmpty()) {
                     results.addView(emptyCard(R.drawable.ic_search,
                             plans.isEmpty() ? "还没有规划" : "没有符合条件的规划",
-                            plans.isEmpty() ? "比如每天晚上 9 点写小说，或每三天运动一次"
-                                    : "换个关键词或分类试试"));
+                            plans.isEmpty() ? "新建规划" : ""));
                 } else {
                     for (JSONObject plan : filtered) results.addView(planCard(plan));
                 }
@@ -5930,7 +5943,7 @@ public class MainActivity extends Activity {
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             Scheduler.completePlan(MainActivity.this, p.optString("id"));
-                            toast("已改成已完成，统计已更新");
+                            toast("已完成");
                             render();
                         }
                     }));
@@ -5948,7 +5961,7 @@ public class MainActivity extends Activity {
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             Scheduler.completePlan(MainActivity.this, p.optString("id"));
-                            toast("已完成，记入统计");
+                            toast("已完成");
                             render();
                         }
                     }));
@@ -5971,7 +5984,7 @@ public class MainActivity extends Activity {
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             Scheduler.skipPlan(MainActivity.this, p.optString("id"));
-                            toast("好，这一次先跳过");
+                            toast("已跳过");
                             render();
                         }
                     }));
@@ -6006,8 +6019,16 @@ public class MainActivity extends Activity {
         final Dialog dialog = bottomSheet();
         LinearLayout sheet = sheetLayout(dialog);
         TextView title = tv(p.optString("title"), 17, INK, true);
-        title.setPadding(dp(4), dp(2), dp(4), dp(10));
+        title.setPadding(dp(4), dp(2), dp(4), dp(2));
         sheet.addView(title);
+        String summary = Store.fmtDateTime(p.optLong("due")) + " · "
+                + p.optString("category", "其他") + " · " + Store.repeatLabel(p)
+                + (p.optString("note").trim().isEmpty() ? ""
+                        : "\n" + p.optString("note").trim());
+        TextView summaryTv = tv(summary, 13.5f, MUTED, false);
+        summaryTv.setPadding(dp(4), 0, dp(4), dp(10));
+        summaryTv.setLineSpacing(dp(3), 1f);
+        sheet.addView(summaryTv);
         sheet.addView(sheetRow(R.drawable.ic_check,
                 "修改状态（当前：" + (Store.isSkippedState(p) ? "已跳过" : "待处理") + "）", INK,
                 new View.OnClickListener() {
@@ -6037,7 +6058,7 @@ public class MainActivity extends Activity {
                         sharePlan(p);
                     }
                 }));
-        sheet.addView(sheetRow(R.drawable.ic_trash, "删除规划", RED,
+        sheet.addView(sheetRow(R.drawable.ic_trash, "删除规划", RED_TEXT,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         dialog.dismiss();
@@ -6074,7 +6095,7 @@ public class MainActivity extends Activity {
                 + fmtMinuteOfDay(t.optInt("windowEndMin", 1080)) + "）"
                 : "";
         long tSnoozed = t.optLong("snoozedUntil");
-        String stateText = skipped ? "已跳过 · 点下面可补做或改回待处理"
+        String stateText = skipped ? "已跳过"
                 : tSnoozed > System.currentTimeMillis()
                 ? lblSnooze + " · " + Store.fmtTime(tSnoozed) + "再提醒" + repeat
                 : "下次 " + Store.fmtDateTime(t.optLong("triggerAt")) + repeat
@@ -6098,7 +6119,7 @@ public class MainActivity extends Activity {
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             Scheduler.completeTimer(MainActivity.this, t.optString("id"));
-                            toast("已改成已完成，统计已更新");
+                            toast("已完成");
                             render();
                         }
                     }));
@@ -6116,7 +6137,7 @@ public class MainActivity extends Activity {
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             Scheduler.completeTimer(MainActivity.this, t.optString("id"));
-                            toast("已完成，记入统计");
+                            toast("已完成");
                             render();
                         }
                     }));
@@ -6138,7 +6159,7 @@ public class MainActivity extends Activity {
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             Scheduler.skipTimer(MainActivity.this, t.optString("id"));
-                            toast("好，今天跳过它");
+                            toast("已跳过");
                             render();
                         }
                     }));
@@ -6272,10 +6293,10 @@ public class MainActivity extends Activity {
                     else toast("已经是待处理");
                 } else if (idx == 1) {
                     Scheduler.completePlan(MainActivity.this, p.optString("id"));
-                    toast("已改成已完成，统计已更新");
+                    toast("已完成");
                 } else {
                     Scheduler.skipPlan(MainActivity.this, p.optString("id"));
-                    toast("已记为已跳过");
+                    toast("已跳过");
                 }
                 render();
             }
@@ -6291,10 +6312,10 @@ public class MainActivity extends Activity {
                     else toast("已经是待处理");
                 } else if (idx == 1) {
                     Scheduler.completeTimer(MainActivity.this, t.optString("id"));
-                    toast("已改成已完成，统计已更新");
+                    toast("已完成");
                 } else {
                     Scheduler.skipTimer(MainActivity.this, t.optString("id"));
-                    toast("已记为已跳过");
+                    toast("已跳过");
                 }
                 render();
             }
@@ -6308,7 +6329,7 @@ public class MainActivity extends Activity {
                         String[] values = {Store.ST_PENDING, Store.ST_DONE, Store.ST_SKIPPED};
                         Scheduler.setHistoryStatus(MainActivity.this,
                                 h.optString("id"), values[idx]);
-                        toast(idx == 0 ? "已改回待处理，统计已更新"
+                        toast(idx == 0 ? "已改回待处理"
                                 : idx == 1 ? "已改成已完成，统计已更新"
                                 : "已改成已跳过，统计已更新");
                         render();
@@ -6319,7 +6340,7 @@ public class MainActivity extends Activity {
     // ---------- 短时 ----------
 
     private void renderTimers(JSONObject root) {
-        tabHead("规划", "快捷提醒 · 喝水、活动、护眼一键开始", false);
+        tabHead("规划", "快捷提醒 · " + Store.sortedTimers(root).size() + " 个进行中", false);
         content.addView(planSegment(10));
 
         // 2x2 preset cards
@@ -6342,7 +6363,7 @@ public class MainActivity extends Activity {
         List<JSONObject> timers = Store.sortedTimers(root);
         if (timers.isEmpty()) {
             content.addView(emptyCard(R.drawable.ic_timer,
-                    "还没有快捷提醒", "比如设一个每小时提醒喝水，只在 9:00–18:00"));
+                    "还没有快捷提醒", "新建快捷提醒"));
         } else {
             for (JSONObject t : timers) content.addView(timerCard(t));
         }
@@ -6398,6 +6419,9 @@ public class MainActivity extends Activity {
             if (selected) seg.setBackground(rounded(darkMode ? LINE : CARD, dp(12), 0));
             else seg.setBackground(ripple(rounded(0, dp(12), 0), accentAlpha(0x14)));
             feedback(seg);
+            seg.setSelected(selected);
+            if (Build.VERSION.SDK_INT >= 30)
+                seg.setStateDescription(selected ? "已选中" : null);
             seg.setContentDescription(names[i] + "视图" + (selected ? "，已选中" : ""));
             seg.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -6437,41 +6461,43 @@ public class MainActivity extends Activity {
         return track;
     }
 
-    /** 任务完成大纲要 (v4.2 compact): one slim card — rate + bar +
-     *  status counts on one line, categories as one text line. */
+    /** 本周/本月/本年完成: rate over what is already due only, future
+     *  pending items listed separately (v4.3). */
     private void addRangeOutline(JSONObject root, String label,
                                  long start, long end, long now) {
         JSONObject st = Store.rangeStats(root, start, end, now);
         int done = st.optInt("done"), total = st.optInt("total");
-        int pending = st.optInt("pending"), overdue = st.optInt("overdue");
+        int overdue = st.optInt("overdue");
         int skipped = st.optInt("skipped");
+        int future = st.optInt("future"), dueTotal = st.optInt("dueTotal");
         LinearLayout card = cardLayout();
         card.setPadding(dp(16), dp(12), dp(16), dp(12));
         LinearLayout.LayoutParams cardLp =
                 (LinearLayout.LayoutParams) card.getLayoutParams();
         cardLp.setMargins(0, dp(10), 0, dp(12));
         if (total == 0) {
-            TextView empty = tv(label + "完成大纲要 · 这段时间还没有规划",
+            TextView empty = tv(label + "完成 · 无规划",
                     13.5f, MUTED, false);
             empty.setPadding(0, 0, 0, 0);
             card.addView(empty);
             content.addView(card);
             return;
         }
-        int rate = Math.round(100f * done / total);
+        int rate = dueTotal == 0 ? 0 : Math.round(100f * done / dueTotal);
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = tv(label + "大纲要", 13, MUTED, true);
+        TextView title = tv(label + "完成", 13, MUTED, true);
         title.setPadding(0, 0, 0, 0);
         top.addView(title);
-        TextView rateTv = tv("  " + rate + "%", 20, TEAL_DEEP, true);
+        TextView rateTv = tv(dueTotal == 0 ? "  —" : "  " + rate + "%",
+                20, TEAL_DEEP, true);
         rateTv.setPadding(0, 0, 0, 0);
         top.addView(rateTv);
-        TextView counts = tv("完成 " + done + "/" + total
-                + " · 待 " + pending
+        TextView counts = tv("完成 " + done + "/" + dueTotal
                 + (overdue > 0 ? " · 逾期 " + overdue : "")
-                + (skipped > 0 ? " · 跳过 " + skipped : ""),
+                + (skipped > 0 ? " · 跳过 " + skipped : "")
+                + (future > 0 ? " · 未来 " + future : ""),
                 12.5f, MUTED, false);
         counts.setPadding(dp(8), dp(3), 0, 0);
         counts.setMaxLines(1);
@@ -6479,7 +6505,7 @@ public class MainActivity extends Activity {
         top.addView(counts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(top);
-        View bar = calProgressBar((float) done / total, TEAL);
+        View bar = calProgressBar(dueTotal == 0 ? 0 : (float) done / dueTotal, TEAL);
         LinearLayout.LayoutParams barLp = (LinearLayout.LayoutParams) bar.getLayoutParams();
         barLp.height = dp(6);
         barLp.setMargins(0, dp(8), 0, 0);
@@ -6557,7 +6583,7 @@ public class MainActivity extends Activity {
         final long weekStart = Store.weekStartOf(selectedDay, weekStartSetting);
         final long weekEnd = weekStart + 7L * 24 * 3600 * 1000;
         final long startToday = Store.startOfDay(now);
-        tabHead("规划", "日历 · 周视图，一屏看完一周", false);
+        tabHead("规划", "日历 · 周", false);
         content.addView(planSegment(1));
         content.addView(calViewSegment());
 
@@ -6698,8 +6724,14 @@ public class MainActivity extends Activity {
             row.addView(entriesCol, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             feedback(row);
+            row.setSelected(isSelected);
+            if (Build.VERSION.SDK_INT >= 30)
+                row.setStateDescription(isSelected ? "已选中" : null);
             row.setContentDescription(monthDayLabel(day) + " " + names[i]
-                    + (isToday ? "，今天" : ""));
+                    + (isToday ? "，今天" : "")
+                    + (isSelected ? "，已选中" : "")
+                    + (entries.isEmpty() ? "，无安排"
+                            : "，" + entries.size() + " 条安排"));
             row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (selectedDay != day) { selectedDay = day; render(); }
@@ -6814,7 +6846,7 @@ public class MainActivity extends Activity {
     private void renderCalendarYear(final JSONObject root) {
         final long now = System.currentTimeMillis();
         final int year = displayedMonth.get(Calendar.YEAR);
-        tabHead("规划", "日历 · 年视图，点月份看当月规划", false);
+        tabHead("规划", "日历 · 年", false);
         content.addView(planSegment(1));
         content.addView(calViewSegment());
 
@@ -6863,6 +6895,7 @@ public class MainActivity extends Activity {
                 JSONObject st = Store.rangeStats(root,
                         mStart.getTimeInMillis(), mEnd.getTimeInMillis(), now);
                 int done = st.optInt("done"), total = st.optInt("total");
+                int dueTotal = st.optInt("dueTotal"), future = st.optInt("future");
                 boolean isThisMonth = year == Store.cal(now).get(Calendar.YEAR)
                         && month == Store.cal(now).get(Calendar.MONTH);
                 LinearLayout cell = new LinearLayout(this);
@@ -6875,29 +6908,39 @@ public class MainActivity extends Activity {
                 name.setPadding(0, 0, 0, 0);
                 name.setMaxLines(1);
                 cell.addView(name);
-                TextView rate = tv(total == 0 ? "—"
-                        : Math.round(100f * done / total) + "%",
+                TextView rate = tv(dueTotal == 0 ? "—"
+                        : Math.round(100f * done / dueTotal) + "%",
                         17, total == 0 ? FAINT : TEAL_DEEP, true);
                 rate.setPadding(0, dp(1), 0, 0);
                 cell.addView(rate);
                 View bar = calProgressBar(
-                        total == 0 ? 0 : (float) done / total, TEAL);
+                        dueTotal == 0 ? 0 : (float) done / dueTotal, TEAL);
                 LinearLayout.LayoutParams barLp =
                         (LinearLayout.LayoutParams) bar.getLayoutParams();
                 barLp.height = dp(5);
                 barLp.setMargins(0, dp(5), 0, dp(5));
                 cell.addView(bar);
                 TextView sub = tv(total == 0 ? "无规划"
-                        : "完成 " + done + "/" + total
-                                + (st.optInt("pending") > 0
-                                        ? " · 待 " + st.optInt("pending") : ""),
+                        : "完成 " + done + "/" + dueTotal
+                                + (future > 0 ? " · 未来 " + future : ""),
                         11.5f, MUTED, false);
                 sub.setPadding(0, 0, 0, 0);
                 sub.setMaxLines(1);
                 sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 cell.addView(sub);
                 feedback(cell);
-                cell.setContentDescription((month + 1) + "月，查看当月规划");
+                boolean isDisplayed = year == displayedMonth.get(Calendar.YEAR)
+                        && month == displayedMonth.get(Calendar.MONTH);
+                cell.setSelected(isDisplayed);
+                if (Build.VERSION.SDK_INT >= 30)
+                    cell.setStateDescription(isDisplayed ? "已选中" : null);
+                cell.setContentDescription(year + "年" + (month + 1) + "月"
+                        + (isThisMonth ? "，本月" : "")
+                        + (isDisplayed ? "，已选中" : "")
+                        + (total == 0 ? "，无规划"
+                                : "，完成 " + done + "/" + dueTotal
+                                        + (future > 0 ? "，未来 " + future + " 条" : ""))
+                        + "，查看当月规划");
                 cell.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         displayedMonth.set(Calendar.YEAR, year);
@@ -6952,7 +6995,7 @@ public class MainActivity extends Activity {
 
         if (calViewMode == 0) { renderCalendarWeek(root); return; }
         if (calViewMode == 2) { renderCalendarYear(root); return; }
-        tabHead("规划", "日历 · 月视图，左右滑动切换月份，点年月快速跳转", false);
+        tabHead("规划", "日历 · 月", false);
         content.addView(planSegment(1));
         content.addView(calViewSegment());
 
@@ -7160,6 +7203,23 @@ public class MainActivity extends Activity {
                 cellWrap.setBackground(ripple(rounded(0x00000000, dp(22), 0),
                         accentAlpha(0x1A)));
                 feedback(cellWrap);
+                cellWrap.setSelected(isSelected);
+                if (Build.VERSION.SDK_INT >= 30)
+                    cellWrap.setStateDescription(isSelected ? "已选中" : null);
+                StringBuilder cellCd = new StringBuilder()
+                        .append(dayYear).append("年").append(dayMonth + 1)
+                        .append("月").append(dayCal.get(Calendar.DAY_OF_MONTH))
+                        .append("日 ").append(Store.weekdayName(
+                                Store.dowMon1(dayCal)));
+                if (isToday) cellCd.append("，今天");
+                if (isSelected) cellCd.append("，已选中");
+                if (m != null) {
+                    if (m[0] > 0) cellCd.append("，已完成 ").append(m[0]);
+                    if (m[1] > 0) cellCd.append("，待完成 ").append(m[1]);
+                    if (m[2] > 0) cellCd.append("，已逾期 ").append(m[2]);
+                    if (m[3] > 0) cellCd.append("，已跳过 ").append(m[3]);
+                }
+                cellWrap.setContentDescription(cellCd.toString());
                 cellWrap.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         selectedDay = dayStart;
@@ -7295,7 +7355,7 @@ public class MainActivity extends Activity {
                 TextView s2 = tv(plan.optString("category", "其他") + " · "
                         + Store.fmtTime(occAt) + " · " + Store.repeatLabel(plan)
                         + (overdue ? " · 已逾期" : " · 待完成"), 12.5f,
-                        overdue ? RED : MUTED, false);
+                        overdue ? RED_TEXT : MUTED, false);
                 s2.setPadding(0, dp(2), 0, 0);
                 texts.addView(s2);
                 row.addView(texts, new LinearLayout.LayoutParams(0,
@@ -7311,7 +7371,7 @@ public class MainActivity extends Activity {
                         if (occAt == plan.optLong("due")) {
                             showPlanStatusSheet(plan);
                         } else {
-                            toast("这是之后的一次安排，到了那天可以改状态");
+                            toast("还没到时间");
                         }
                     }
                 });
@@ -7327,7 +7387,7 @@ public class MainActivity extends Activity {
         }
         if (!any) {
             content.addView(emptyCard(R.drawable.ic_calendar,
-                    "这一天没有规划", "点右上角「＋ 添加规划」为这一天安排一条"));
+                    "这一天没有规划", "添加规划"));
         }
 
         // compact statistics (secondary)
@@ -7412,7 +7472,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("最近记录（点按可改状态）"));
         if (history.length() == 0) {
             content.addView(emptyCard(R.drawable.ic_check,
-                    "还没有完成记录", "完成一条规划后，这里会留下历史"));
+                    "还没有完成记录", ""));
         } else {
             int shown = 0;
             for (int i = history.length() - 1; i >= 0 && shown < 30; i--, shown++) {
@@ -7658,9 +7718,7 @@ public class MainActivity extends Activity {
 
     private void renderSettings(final JSONObject root) {
         final JSONObject settings = Store.settings(root);
-        subPageHead("设置", Store.devUnlocked(settings)
-                ? "开发者模式已开启：全部参数可自定义，改完即时生效"
-                : "提醒、外观、权限与数据");
+        subPageHead("设置", Store.devUnlocked(settings) ? "开发者模式已开启" : "");
 
         if (Store.devUnlocked(settings)) {
             LinearLayout devCard = new LinearLayout(this);
@@ -7782,7 +7840,7 @@ public class MainActivity extends Activity {
                 "锁屏等待，验证弹窗", new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         Scheduler.scheduleTest(MainActivity.this, 10);
-                        toast("10 秒后提醒，请锁屏或划掉 App 等待");
+                        toast("10 秒后提醒");
                     }
                 }));
         remind.addView(rowDivider());
@@ -7790,7 +7848,7 @@ public class MainActivity extends Activity {
                 "留时间锁屏/切后台", new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         Scheduler.scheduleTest(MainActivity.this, 60);
-                        toast("1 分钟后提醒，请锁屏或划掉 App 等待");
+                        toast("1 分钟后提醒");
                     }
                 }));
         content.addView(remind);
@@ -7801,16 +7859,16 @@ public class MainActivity extends Activity {
         String theme = Store.themeMode(settings);
         String themeLabel = "dark".equals(theme) ? "深色"
                 : "light".equals(theme) ? "浅色" : "跟随系统";
-        appearance.addView(valueRow(R.drawable.ic_moon, 0xFF3B4A6B, "深色模式",
+        appearance.addView(valueRow(R.drawable.ic_moon, 0xFF3B4A6B, "主题",
                 themeLabel, new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        String[] labels = {"跟随系统", "浅色", "深色"};
-                        String[] values = {"system", "light", "dark"};
+                        String[] labels = {"浅色", "跟随系统", "深色"};
+                        String[] values = {"light", "system", "dark"};
                         int sel = 0;
                         for (int i = 0; i < values.length; i++) {
                             if (values[i].equals(Store.themeMode(settings))) sel = i;
                         }
-                        showChoiceSheet("深色模式", labels, sel, new ChoiceCallback() {
+                        showChoiceSheet("主题", labels, sel, new ChoiceCallback() {
                             @Override public void onChoice(int index) {
                                 saveSetting("theme", values[index]);
                                 recreate();
@@ -7941,6 +7999,30 @@ public class MainActivity extends Activity {
                 "覆盖当前数据", new View.OnClickListener() {
                     @Override public void onClick(View v) { importBackup(); }
                 }));
+        if (Store.hasPreImportSnapshot(this)) {
+            data.addView(rowDivider());
+            data.addView(valueRow(R.drawable.ic_backup, 0xFF12A594,
+                    "恢复导入前数据", "上次导入前的快照",
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            showConfirmSheet("恢复导入前数据？",
+                                    "会用上次导入前的快照覆盖当前数据。",
+                                    "恢复", new Runnable() {
+                                        @Override public void run() {
+                                            if (Store.restorePreImportSnapshot(
+                                                    MainActivity.this) != null) {
+                                                Scheduler.rescheduleAll(
+                                                        MainActivity.this);
+                                                toast("已恢复");
+                                                recreate();
+                                            } else {
+                                                toast("快照已损坏，无法恢复");
+                                            }
+                                        }
+                                    });
+                        }
+                    }));
+        }
         data.addView(rowDivider());
         data.addView(valueRow(R.drawable.ic_trash, RED, "清除历史记录",
                 Store.history(root).length() + " 条", new View.OnClickListener() {
@@ -8023,6 +8105,30 @@ public class MainActivity extends Activity {
                                 "只存手机私有存储，不进备份导出、不打日志。建议用 fine-grained token，仅授权该私有仓库 Contents 读写");
                     }
                 }));
+        if (!syncCfg.optString("token", "").isEmpty()) {
+            syncCard.addView(rowDivider());
+            syncCard.addView(valueRow(R.drawable.ic_trash, RED, "清除 Token",
+                    "同时关闭同步", new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            showConfirmSheet("清除 Token？",
+                                    "清除后同步会关闭，本地和仓库里的数据不受影响。",
+                                    "清除", new Runnable() {
+                                        @Override public void run() {
+                                            JSONObject c = Store.loadSyncConfig(
+                                                    MainActivity.this);
+                                            c.remove("token");
+                                            try { c.put("enabled", false); }
+                                            catch (Exception ignored) {}
+                                            c.remove("syncFailCount");
+                                            c.remove("syncLastFailAt");
+                                            Store.saveSyncConfig(MainActivity.this, c);
+                                            toast("已清除 Token");
+                                            render();
+                                        }
+                                    });
+                        }
+                    }));
+        }
         syncCard.addView(rowDivider());
         syncCard.addView(toggleRow(R.drawable.ic_clock, 0xFF1D6FD1, "打开 App 自动拉取",
                 "启动时检查远程，有新数据就拉下来",
@@ -8055,9 +8161,18 @@ public class MainActivity extends Activity {
         content.addView(syncCard);
         long lastSync = syncCfg.optLong("lastSyncAt", 0);
         String syncStatus = syncCfg.optString("status", "");
+        String syncExtra = "";
+        if (syncCfg.optBoolean("conflictPending", false)) {
+            syncExtra = "\n有未处理的同步冲突，自动同步已暂停，点「立即同步」处理。";
+        } else if (syncCfg.optInt("syncFailCount", 0) > 0) {
+            syncExtra = "\n同步失败 " + syncCfg.optInt("syncFailCount", 0)
+                    + " 次，自动同步会间隔重试；点「立即同步」可马上再试。";
+        }
         TextView syncInfo = tv((lastSync > 0
                         ? "上次同步：" + Store.fmtDateTime(lastSync) : "还没同步过")
                 + (syncStatus.isEmpty() ? "" : "\n" + syncStatus)
+                + syncExtra
+                + "\n同步文件是明文 JSON，没有加密，仓库里能直接看到全部记录，请确保仓库是私有的。"
                 + "\n网络权限仅用于此同步（api.github.com）；关闭同步后 App 不联网。"
                 + "两边都改过时会保留远程副本为冲突文件并让你选择，不会静默覆盖。",
                 12.5f, MUTED, false);
@@ -8069,7 +8184,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 4.2", new View.OnClickListener() {
+                "版本 4.3", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -8079,7 +8194,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v4.2", new View.OnClickListener() {
+                "v4.3", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -8087,7 +8202,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v4.2 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v4.3 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -8143,7 +8258,11 @@ public class MainActivity extends Activity {
                                 c.remove("baseLocalHash");
                                 c.remove("baseRemoteHash");
                                 c.remove("remoteSha");
+                                c.remove("conflictPending");
+                                c.remove("conflictAt");
                             }
+                            c.remove("syncFailCount");
+                            c.remove("syncLastFailAt");
                         } catch (Exception ignored) {}
                         Store.saveSyncConfig(MainActivity.this, c);
                         dialog.dismiss();
@@ -8155,10 +8274,30 @@ public class MainActivity extends Activity {
     }
 
     private void setSyncStatus(String status, boolean success) {
+        recordSyncOutcome(status, success, false, false);
+    }
+
+    /** Persist sync outcome: success clears failure/conflict state;
+     *  failure records time + count for exponential backoff; an unresolved
+     *  conflict blocks automatic sync until the user picks a side. */
+    private void recordSyncOutcome(String status, boolean success,
+                                   boolean failed, boolean conflict) {
         JSONObject c = Store.loadSyncConfig(this);
         try {
             c.put("status", status);
-            if (success) c.put("lastSyncAt", System.currentTimeMillis());
+            if (success) {
+                c.put("lastSyncAt", System.currentTimeMillis());
+                c.remove("syncFailCount");
+                c.remove("syncLastFailAt");
+                c.remove("conflictPending");
+                c.remove("conflictAt");
+            } else if (conflict) {
+                c.put("conflictPending", true);
+                c.put("conflictAt", System.currentTimeMillis());
+            } else if (failed) {
+                c.put("syncFailCount", c.optInt("syncFailCount", 0) + 1);
+                c.put("syncLastFailAt", System.currentTimeMillis());
+            }
         } catch (Exception ignored) {}
         Store.saveSyncConfig(this, c);
     }
@@ -8175,12 +8314,16 @@ public class MainActivity extends Activity {
             if (manual) toast("先开启同步并填好用户名、私有仓库和 Token");
             return;
         }
+        if (!manual && Store.syncAutoBlocked(cfg, System.currentTimeMillis())) {
+            return; // backoff / breaker / unresolved conflict: no auto sync
+        }
         syncing = true;
         if (manual) toast("同步中…");
         new Thread(new Runnable() {
             @Override public void run() {
                 String result;
                 boolean ok = false;
+                boolean failed = false;
                 String conflictRemote = null;
                 String conflictSha = null;
                 try {
@@ -8237,17 +8380,20 @@ public class MainActivity extends Activity {
                                 + "data-conflict-" + stamp + ".json，请选择保留哪边";
                     }
                 } catch (Exception e) {
+                    failed = true;
                     result = "同步失败：" + (e.getMessage() == null
                             ? "网络异常" : e.getMessage());
                 }
                 final String finalResult = result;
                 final boolean finalOk = ok;
+                final boolean finalFailed = failed;
                 final String fConflictRemote = conflictRemote;
                 final String fConflictSha = conflictSha;
                 mainHandler.post(new Runnable() {
                     @Override public void run() {
                         syncing = false;
-                        setSyncStatus(finalResult, finalOk);
+                        recordSyncOutcome(finalResult, finalOk, finalFailed,
+                                fConflictRemote != null);
                         if (manual || fConflictRemote != null) toast(finalResult);
                         if (fConflictRemote != null) {
                             showSyncConflictSheet(fConflictRemote, fConflictSha);
@@ -8337,10 +8483,11 @@ public class MainActivity extends Activity {
                 }
                 final String fr = result;
                 final boolean fok = ok;
+                final boolean ffailed = !ok;
                 mainHandler.post(new Runnable() {
                     @Override public void run() {
                         syncing = false;
-                        setSyncStatus(fr, fok);
+                        recordSyncOutcome(fr, fok, ffailed, false);
                         toast(fr);
                         render();
                     }
@@ -8376,7 +8523,7 @@ public class MainActivity extends Activity {
 
     private void renderDevParams(final JSONObject root) {
         final JSONObject settings = Store.settings(root);
-        subPageHead("开发者参数中心", "全部参数可自定义，改完即时生效，可恢复默认");
+        subPageHead("开发者参数中心", "");
         content.addView(sectionTitle("参数中心 · 提醒"));
         LinearLayout g1 = groupCard();
         g1.addView(paramRow(settings, "默认晚点提醒间隔", "snoozeMinutes", 30, 1, 240, 5, "分钟", 1));
@@ -8445,7 +8592,7 @@ public class MainActivity extends Activity {
 
     private void renderDevTools(final JSONObject root) {
         final JSONObject settings = Store.settings(root);
-        subPageHead("开发者工具", "数据查看、原始 JSON、重置模块、测试提醒");
+        subPageHead("开发者工具", "");
         content.addView(sectionTitle("开发者选项"));
         LinearLayout g7 = groupCard();
         long kb = Math.max(1, root.toString().length() / 1024);
@@ -8472,7 +8619,7 @@ public class MainActivity extends Activity {
                         int sec = Store.paramInt(Store.settings(Store.load(MainActivity.this)),
                                 "testDelaySec", 10, 3, 600);
                         Scheduler.scheduleTest(MainActivity.this, sec);
-                        toast(sec + " 秒后提醒，请锁屏等待");
+                        toast(sec + " 秒后提醒");
                     }
                 }));
         g7.addView(rowDivider());
@@ -8634,7 +8781,7 @@ public class MainActivity extends Activity {
                         if (text.length() > 8) text = text.substring(0, 8);
                         saveSetting(key, text);
                         dialog.dismiss();
-                        toast("按钮文案已更新，弹窗和通知同步生效");
+                        toast("已保存");
                         render();
                     }
                 })));
@@ -9002,33 +9149,34 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
-                {"v4.2", "紧急修正：英雄卡全天时间轴恢复常驻显示（此前今天无安排时整条轴被隐藏，看起来像被删）；今日安排日期条改连续滚动选日期——左右拖动/滑动，滑到哪天停在哪天选中，不再按周跳；日历周视图改紧凑定高七行一屏看完一周，月/年视图同步收紧一屏概览，完成大纲要改简洁一行卡。"},
-                {"v4.1", "今日安排周日期条按苹果日历式重做：选中日深青圆、今天青字加小圆点不再两个圆打架，星期灰小字、跨月日期变淡，标题改「1月1日 · 周五」条数放副标题，周计划改小箭头文字直达日历周视图；日期条可左右滑动切换周（带动画），不在本周时显示范围与「回到本周」。日历新增周/月/年三视图：周视图七天逐行看每天规划（点规划看详情、点日期选中、可为选中日添加），月视图保留月历与年月跳转，年视图 12 个月卡看每月完成率与完成/总数、点月进月视图；三个视图下方都有任务完成大纲要（完成率进度条、完成/待完成/逾期/跳过、分类条数），按当前周/月/年统计。"},
-                {"v4.0", "完全重构：功能全保留，模块页统一列表优先——健身/学习/习惯/记账/倒数日/随手记的编辑表单不再常驻页面，改为点「添加」或点记录弹出编辑面板；习惯卡热力图缩小、标题统计不再挤、按钮不再截断（三个以上按钮自动去图标让出文字宽度，长文案缩短）；英雄卡时间轴改为全天 0–24（刻度 0/6/12/18/24，任务块/已过斜纹/现在指示保留）；首页顺序改为先行动后阅读（英雄卡→今天安排→今日习惯→诗词哲思→概览→快捷提醒）；「全部」页宫格改分组列表带实时摘要；右下角新建按钮在各模块页直接打开本页新建。本地数据保留覆盖升级。"},
-                {"v3.5", "点击规范全站统一：主体点进详情、勾选/按钮独立热区。今日习惯点圆圈打卡、点其他地方进习惯页；今日安排已完成行点圆圈/状态改状态、点主体看规划；规划卡子任务圆圈勾选、主体看详情；健身/学习/记账/倒数日/习惯/计时记录卡点主体直接编辑，复盘/随手记点主体看详情，按钮各管各的互不干扰。"},
-                {"v3.4", "今日页去掉两列大空卡概览，改紧凑分组列表（一行一个：小图标+名称+实时摘要）；点＋号的新建面板改现代宫格（小图标块+名称，错峰入场）；全站同类旧布局收紧：统计卡、空状态、聚合行、面板选项行统一小图标块样式。"},
-                {"v3.3", "布局彻底重做：砍掉侧边抽屉、四分区切换底栏、浮动药丸栏与中间大圆；改为固定底部五 Tab（今日/规划/专注/记录/全部，等宽贴底、永不变样）+ 右下角新建按钮（弹菜单选新建规划/快捷提醒/记账/随手记/倒数日/习惯）；「全部」页分组宫格+搜索承接所有功能，诗词/哲思/典故/古文/金句各自独立入口；规划页内分段切换规划/日历/提醒/倒数日；专注、记录为带实时摘要的聚合页；今日页去掉顶部模块页签，右上加设置齿轮。功能与数据全部保留。"},
-                {"v3.2", "设计审计修复：浅色次级文字、主题色按钮与状态标签对比度提升到无障碍标准（深色主按钮改亮色配深字）；小按钮触控区统一至少 48dp；动画统一曲线、退出更快，并跟随系统「移除动画」设置；开关/底栏/选项补读屏状态；数字改等宽不跳动。"},
-                {"v3.1", "今日英雄卡按参考卡重做：紧凑高度，顶部小字（下一件/进行中+时间）+右上白色小药丸（完成/新建），大标题一行不折行（字号随长度自适应），剩余时间大数字倒计时+右侧接下来两件事，底部时间轴改任务块（完成打勾/跳过灰/逾期红/下一件白块描边，块上标首字）+已过段斜纹+接下来事项标签+9/12/15/18/21刻度；浅青渐变加细线波纹纹理有层次；进行中/下一件/已完成/无安排四状态同一紧凑骨架。"},
-                {"v3.0", "侧边栏顶部固定五段「全部/规划/记录/文学/设置」真正生效：点分区只显示该组并同步切换底部栏，抽屉停留不关；点「全部」显示所有分组。今日英雄卡时间条重做：任务时间点标记（完成打勾/跳过灰/逾期红/下一件大圆环）+「现在」指示，无安排不空占。配色整体提亮，英雄卡浅青洗色+深字。新增 HANDOFF.md 交接文档。"},
-                {"v2.9", "侧边栏点分区（规划/记录/文学/设置）只切换底部按钮并高亮分区，停留在侧边栏、当前页面定住不跳；再点具体子模块才关抽屉跳页。「工具」分区改名「设置」（设置/参数/开发/更新），不再与设置重复。展开面板限高（最高占屏 72%）并加关闭按钮，可点外部或下滑关闭，不再占满屏难关。设计系统重构：iOS 系统灰分组背景+白卡、SF 字阶、单一青色强调、卡片圆角 16 无阴影细分隔线、底部栏毛玻璃、侧边栏彩色圆角方图标+chevron、按钮/chip/输入统一圆角。"},
-                {"v2.8", "新图标「波纹圆环」（时钟圆环缺口生青叶、一笔波浪穿过圆心，综合心钟/圆环青叶/青波三案）；其余功能不变。"},
-                {"v2.7", "新图标「圆环青叶」（时钟圆环缺口生青叶、指针成对勾）；同名诗词收藏不再串扰（凉州词/蝶恋花等可分别收藏）；今日习惯整行可点打卡、设置开关整行可点、规划卡上半区与快捷提醒卡整卡可点；健身/课程/计时/习惯/记账/倒数日/随手记/规划/快捷提醒删除后 6 秒可撤销；习惯、课程、倒数日新增编辑入口（保留打卡/进度/置顶）。"},
-                {"v2.6", "紧急修复诗词详情弹窗塌陷成窄竖条；诗词与文学（哲思/典故/古文/金句）详情改为整页：今日卡点按跳转对应模块打开完整详情，文库/收藏/历史/搜索点按进详情页，返回回到列表；全部弹窗统一宽度（屏宽减边距、横屏上限）；动效按苹果 ease-out 曲线重调（页面转场、底部切换、卡片入场、按压反馈）。"},
-                {"v2.5", "修复文库点诗词打不开（详情弹窗为空，同类四个弹窗一并修）；每日一句点按打开完整诗词；搜一句诗/片段（不带标点也行）就能找到诗名与全文；去掉右上角冗余搜索按钮；字号整体下调协调，字体大小/界面密度/卡片圆角/动画速度在普通设置里就能调；分区导航：侧边栏顶部选分区（规划/记录/文学/工具），底部栏切换为该分区子模块（规划保留中间新建大圆，记录常用4个+更多，文学诗词/哲思/典故/古文/金句，工具设置/参数/工具/更新记录），切换带动画、高亮清楚、返回先回分区首页再回规划；周复盘归记录、快捷提醒归规划；短时提醒改名快捷提醒、快速记录改名随手记；诗词文库扩到214首、哲思176句、成语303条、古文67篇、金句105句，全部内置不用联网。"},
-                {"v2.4", "今日页按参考工作台临摹重做：英雄卡去掉装饰圆环，改为紧凑渐变卡（顶部时段·分类、大标题、还剩时长+白色完成胶囊、接下来两条、底部时间轴）；全部完成时改为紧凑卡，不再占满大半屏；日期标题加大、分段页签选中态改白底、清单与周条间距收紧；新增诗词模块：每日一句不重复（时令+星期选句）、唐诗宋词文库133首全文含注释赏析、名句144句，分类/搜索/收藏/历史；新增文学模块：每日哲思116句不重复、典故成语223条、古文精选47篇、名著金句65句，搜索/收藏/分享。"},
-                {"v2.3", "合并为单一版本，不再分普通版/开发者版；开发者参数中心与开发者工具改为隐藏入口：在设置「关于」里连点版本号 7 次开启开发者模式，入口出现在设置顶部，可在开发者工具里关闭。参数与数据全部保留。"},
-                {"v2.2", "今日安排完成/跳过保留显示（打勾灰显）；修复新建仅一次规划不显示；行为计时加「记一次」打点，取消需确认且记录保留；开发者版应用名统一为青悠记，设置顶部参数中心/开发者工具入口卡；英雄卡美工重做；前台提醒改顶部可关闭横幅，多个提醒排队逐条处理；新增 GitHub 私有仓库同步（默认关闭，Token 不进备份，冲突保留副本让你选）。"},
-                {"v2.1", "提醒按钮改名：现在去做 / 晚点提醒我 / 今天跳过，状态统一为已完成/已跳过/待处理；修复新建规划保存后立即在今日安排显示，周日期条原地切换那一天的安排（不跳日历）；新增开发者版（与普通版同名青悠记、包名不同可共存）：设置参数中心开放全部可调值（晚点/提前间隔、番茄、健康目标、字体/动画、热力图周数等）与按钮文案自定义、数据占用/重置模块等开发者选项。普通版设置保持简洁、参数用默认值。"},
-                {"v2.0", "参考多款个人工作台/Life OS 工具新增六个独立模块（侧边栏进入）：习惯打卡（连续天数+12周热力图）、番茄专注（专注/休息自动轮换，记入行为统计）、记账（分类/月预算/收支汇总）、倒数日（可置顶到今日）、随手记（想法暂存转规划）、周复盘（本周洞察汇总）。灵感来源：karim-coder/life-os、lifeos-app/lifeos、NeumanOS、SELF_OS、CountdownTodo、TodoFlow 等开源项目（仅借鉴功能思路，未使用其代码）。"},
-                {"v1.9", "导航重做：左上角菜单按钮（或左边缘右滑）打开侧边栏，规划/记录/工具分组，每个功能独立入口；底部回到今日/日历/新建/短时/设置，不再把功能堆在一个模块里。"},
-                {"v1.8", "底部「短时」换成「工作台」：行为计时、健康、健身、学习、复盘、快捷提醒集中在一个入口页，再也不用找。"},
-                {"v1.7", "工作台进驻：今日页概览、健康/健身/学习/每日复盘；新增行为计时器（正计时+倒计时，结束确认保存，按行为统计时长）；全部本地，无需电脑同步。"},
-                {"v1.6", "年月选择改分页式，打开即见当前年；全站点击切换动画；深色配色与间距再打磨。"},
-                {"v1.5", "年份选择居中当前年、分区更清晰；卡片按钮等高单行；页面切换与卡片入场动画；深色配色更干净。"},
-                {"v1.4", "修复底栏中间按钮被遮挡；青色更明亮；新图标（叶+对勾，无字）；设置新增测试提醒与提醒健康检查；删除可撤销。"},
-                {"v1.3", "日期/时间改现代底部面板，年份 2000–2100；新建默认 5 分钟后；重复预设+自定义；点击反馈。"},
-                {"v1.2", "今日 5 条规则；日历快速年月切换；弹窗做/晚点做/今日不做，状态可改；设置扩充。"},
+                {"v4.3", "同步失败会自动间隔重试，有冲突时暂停自动同步；导入前先确认并保存快照，可恢复；修复导入丢收藏等问题；默认浅色主题；完成率只算已到期的，未来单列；文案精简。"},
+                {"v4.2", "今日时间轴常驻显示；日期条连续滑动选日期；日历周/月/年紧凑一屏。"},
+                {"v4.1", "日历新增周/月/年三视图，每种视图下方有完成统计；今日日期条可滑动切周。"},
+                {"v4.0", "模块页改列表优先，编辑改弹窗；英雄卡时间轴改全天 0–24；全部页改分组列表。"},
+                {"v3.5", "点击统一：点主体看详情，勾选和按钮单独操作。"},
+                {"v3.4", "今日概览改紧凑列表；新建面板改宫格。"},
+                {"v3.3", "底部固定五 Tab：今日/规划/专注/记录/全部；右下角新建按钮。"},
+                {"v3.2", "文字对比度、触控区和读屏状态修复；动画跟随系统设置。"},
+                {"v3.1", "今日英雄卡重做：大标题、剩余时间、底部时间轴。"},
+                {"v3.0", "配色提亮；英雄卡时间轴加任务标记。"},
+                {"v2.9", "弹窗限高并加关闭按钮；界面改系统灰分组样式。"},
+                {"v2.8", "新图标「波纹圆环」。"},
+                {"v2.7", "同名诗词收藏不再串扰；删除后可撤销；习惯、课程等可编辑。"},
+                {"v2.6", "诗词和文学详情改整页；弹窗宽度统一。"},
+                {"v2.5", "搜一句诗就能找到全文；字体、密度、圆角可在设置里调；文库扩容。"},
+                {"v2.4", "今日页重做；新增诗词和文学模块，离线可用。"},
+                {"v2.3", "合并为单一版本，开发者模式改为隐藏入口。"},
+                {"v2.2", "今日完成/跳过保留显示；计时可打点；新增 GitHub 私有仓库同步（默认关）。"},
+                {"v2.1", "按钮改名现在去做/晚点提醒我/今天跳过；新建规划立即在今日显示。"},
+                {"v2.0", "新增习惯、番茄、记账、倒数日、随手记、周复盘。"},
+                {"v1.9", "侧边栏分组导航，每个功能独立入口。"},
+                {"v1.8", "底部「短时」换成「工作台」。"},
+                {"v1.7", "新增健康、健身、学习、复盘和行为计时，全部本地。"},
+                {"v1.6", "年月选择改分页式；深色配色打磨。"},
+                {"v1.5", "年份选择居中当前年；卡片按钮等高单行。"},
+                {"v1.4", "修复底栏遮挡；新增测试提醒和提醒健康检查；删除可撤销。"},
+                {"v1.3", "日期/时间改底部面板；重复预设加自定义；点击反馈。"},
+                {"v1.2", "今日 5 条规则；日历快速切年月；状态可改。"},
                 {"v1.1", "现代风格改版。"},
                 {"v1.0", "首版：规划、弹窗提醒、快捷提醒、日历统计、桌面组件、本地备份。"},
         };
@@ -9048,19 +9196,15 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[] lines = {
-                "点右下角 ＋ 按钮新建规划（也可新建快捷提醒、记账、随手记等），默认是当前时间 5 分钟后；重复可直接选每天、每 2–5 天、每周、每月，或点「自定义」设任意天数。",
-                "日期和时间都是滑动选择：日期可快速跳到任意年月（2000–2100），时间上下滑动滚轮即可。",
-                "今日页先展示今天的待办，不足 5 条会用明天之后的安排补齐；今天超过 5 条则全部展示。完成/跳过的会保留在当天清单里，点它可以改状态。",
-                "App 在前台时提醒是顶部横幅，点 ✕ 关闭后 5 分钟再提醒；几个提醒撞在一起会排队，一个个处理。",
-                "行为计时可以中途「记一次」打点；取消计时要确认，记录会保留并标已取消。",
-                "设置「数据同步」可开启 GitHub 私有仓库同步（默认关）：填用户名、仓库、Token 后手动或自动同步，冲突时保留副本让你选。",
-                "到点弹窗并震动，需要你手动选「现在去做 / 晚点提醒我 / 今天跳过」；之后补做了也能回 App 改状态，统计会同步。",
-                "日历分周/月/年三视图：周视图看一周每天的规划，月视图左右滑动切换月份、点年月快速跳转，年视图点月份进入当月；每种视图下方有该时段的任务完成大纲要。今日页日期条左右连续滑动选日期，滑到哪天选哪天。",
-                "底部五 Tab 固定不变：今日、规划、专注、记录、全部；所有功能在「全部」里分组陈列，也可搜索。",
-                "规划可同步到系统日历，也可分享到钉钉、微信。",
-                "桌面长按空白处添加「青悠记」小组件，看下一条规划。",
-                "今日页有概览摘要；所有记录都在本地并随备份一起导出。",
-                "数据只存手机本地，可在设置里导出备份、导入恢复。",
+                "点右下角 ＋ 新建规划、快捷提醒、记账等。规划可设每天、每几天、每周、每月重复。",
+                "到点会弹窗，选「现在去做 / 晚点提醒我 / 今天跳过」。事后补做了，可回 App 改状态。",
+                "今日页显示今天的安排，不足 5 条用之后的补齐；完成和跳过的保留在当天清单里。",
+                "App 在前台时提醒是顶部横幅；多个提醒会排队逐个处理。",
+                "日历有周/月/年三视图，下方是本周/本月/本年完成统计，完成率只算已到期的。",
+                "底部五 Tab：今日、规划、专注、记录、全部。所有功能在「全部」里，也可搜索。",
+                "数据只存手机本地。设置里可导出备份、导入恢复；导入前会自动保存快照。",
+                "设置「数据同步」可开启 GitHub 私有仓库同步（默认关）。同步文件是明文，请确保仓库私有。",
+                "规划可同步到系统日历，也可分享到钉钉、微信。桌面长按可添加小组件。",
         };
         for (String line : lines) {
             LinearLayout row = new LinearLayout(this);
@@ -9124,7 +9268,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (ok != null) {
             TextView status = chipView(ok ? "已允许" : "去开启",
-                    ok ? GREEN_SOFT : AMBER_SOFT, ok ? GREEN : AMBER);
+                    ok ? GREEN_SOFT : AMBER_SOFT, ok ? GREEN_TEXT : AMBER_TEXT);
             row.addView(status);
         }
         ImageView chev = icon(R.drawable.ic_chevron, FAINT, 18);
@@ -9234,11 +9378,22 @@ public class MainActivity extends Activity {
                 }
                 in.close();
                 JSONObject parsed = new JSONObject(bos.toString("UTF-8"));
-                JSONObject root = sanitizeBackup(parsed);
-                Store.save(this, root);
-                Scheduler.rescheduleAll(this);
-                toast("导入成功，提醒已重新设定");
-                recreate();
+                final JSONObject root = sanitizeBackup(parsed);
+                // confirm before overwriting; snapshot current data first
+                showConfirmSheet("导入这份备份？",
+                        "备份里有 " + Store.plans(root).length() + " 条规划、"
+                                + Store.history(root).length() + " 条历史记录。"
+                                + "导入会覆盖当前数据，导入前会自动保存一份当前数据的快照，"
+                                + "可在设置「数据」里恢复。",
+                        "导入", new Runnable() {
+                            @Override public void run() {
+                                Store.savePreImportSnapshot(MainActivity.this);
+                                Store.save(MainActivity.this, root);
+                                Scheduler.rescheduleAll(MainActivity.this);
+                                toast("已导入");
+                                recreate();
+                            }
+                        });
             } catch (Exception e) {
                 toast("导入失败：" + e.getMessage());
             }
@@ -9341,6 +9496,7 @@ public class MainActivity extends Activity {
                 out.put("windowStartMin", clamp(in.optInt("windowStartMin", 540), 0, 1439));
                 out.put("windowEndMin", clamp(in.optInt("windowEndMin", 1080), 0, 1439));
                 out.put("snoozeMinutes", clamp(in.optInt("snoozeMinutes", 30), 1, 1440));
+                if (in.optBoolean("internal")) out.put("internal", true);
                 if (Store.ST_SKIPPED.equals(in.optString("state"))) {
                     out.put("state", Store.ST_SKIPPED);
                 }
@@ -9512,6 +9668,8 @@ public class MainActivity extends Activity {
             activeOut.put("endsAt", Math.max(0, activeIn.optLong("endsAt")));
             activeOut.put("checkpoints",
                     sanitizeCheckpoints(activeIn.optJSONArray("checkpoints")));
+            String notifyId = cap(activeIn.optString("notifyTimerId"), 64);
+            if (!notifyId.isEmpty()) activeOut.put("notifyTimerId", notifyId);
         }
         root.put("activeTimer", activeOut);
 
@@ -9615,8 +9773,34 @@ public class MainActivity extends Activity {
             pomoOut.put("totalCycles", clamp(pomoIn.optInt("totalCycles", 4), 1, 12));
             pomoOut.put("focusMin", clamp(pomoIn.optInt("focusMin", 25), 5, 120));
             pomoOut.put("breakMin", clamp(pomoIn.optInt("breakMin", 5), 1, 60));
+            String pomoNotifyId = cap(pomoIn.optString("notifyTimerId"), 64);
+            if (!pomoNotifyId.isEmpty()) pomoOut.put("notifyTimerId", pomoNotifyId);
         }
         root.put("activePomodoro", pomoOut);
+
+        // literature favourites / pushed / history (were dropped on import)
+        root.put("poemFavs", sanitizeStringArray(
+                parsed.optJSONArray("poemFavs"), 2000, 500));
+        root.put("litFavs", sanitizeStringArray(
+                parsed.optJSONArray("litFavs"), 2000, 500));
+        root.put("poemPushed", sanitizeStringArray(
+                parsed.optJSONArray("poemPushed"), 1000, 500));
+        JSONArray poemHistOut = new JSONArray();
+        JSONArray poemHistIn = parsed.optJSONArray("poemHistory");
+        if (poemHistIn != null) {
+            if (poemHistIn.length() > 10000) throw new Exception("诗词历史数量异常");
+            for (int i = 0; i < poemHistIn.length(); i++) {
+                JSONObject in = poemHistIn.optJSONObject(i);
+                if (in == null || cap(in.optString("line"), 200).isEmpty()) continue;
+                JSONObject out = new JSONObject();
+                out.put("date", cap(in.optString("date"), 32));
+                out.put("line", cap(in.optString("line"), 200));
+                out.put("author", cap(in.optString("author"), 100));
+                out.put("work", cap(in.optString("work"), 100));
+                poemHistOut.put(out);
+            }
+        }
+        root.put("poemHistory", poemHistOut);
 
         JSONObject settingsOut = new JSONObject();
         JSONObject settingsIn = parsed.optJSONObject("settings");
@@ -9631,9 +9815,9 @@ public class MainActivity extends Activity {
                     (advance == 5 || advance == 10 || advance == 30 || advance == 60)
                             ? advance : 0);
             settingsOut.put("weekStart", settingsIn.optInt("weekStart", 1) == 7 ? 7 : 1);
-            String theme = settingsIn.optString("theme", "system");
+            String theme = settingsIn.optString("theme", "light");
             settingsOut.put("theme",
-                    ("light".equals(theme) || "dark".equals(theme)) ? theme : "system");
+                    ("system".equals(theme) || "dark".equals(theme)) ? theme : "light");
             settingsOut.put("accent", clamp(settingsIn.optInt("accent", 0),
                     0, Store.ACCENTS.length - 1));
             JSONArray tagsOut = new JSONArray();
@@ -9668,9 +9852,52 @@ public class MainActivity extends Activity {
             settingsOut.put("labelDo", cap(settingsIn.optString("labelDo", "现在去做"), 8));
             settingsOut.put("labelSnooze", cap(settingsIn.optString("labelSnooze", "晚点提醒我"), 8));
             settingsOut.put("labelSkip", cap(settingsIn.optString("labelSkip", "今天跳过"), 8));
+            settingsOut.put("density", clamp(settingsIn.optInt("density", 100), 85, 115));
+            settingsOut.put("cornerRadius",
+                    clamp(settingsIn.optInt("cornerRadius", 100), 50, 150));
+            settingsOut.put("devUnlocked", settingsIn.optBoolean("devUnlocked", false));
+            settingsOut.put("lastBackupAt",
+                    Math.max(0, settingsIn.optLong("lastBackupAt", 0)));
         }
         root.put("settings", settingsOut);
+        dedupeImportedIds(root);
         return root;
+    }
+
+    /** String array with caps + de-duplication (favourites, pushed lists). */
+    private JSONArray sanitizeStringArray(JSONArray in, int maxCount, int maxLen)
+            throws Exception {
+        JSONArray out = new JSONArray();
+        if (in == null) return out;
+        if (in.length() > maxCount) throw new Exception("记录数量异常");
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < in.length(); i++) {
+            String v = cap(in.optString(i), maxLen);
+            if (!v.isEmpty() && seen.add(v)) out.put(v);
+        }
+        return out;
+    }
+
+    /** Duplicate ids inside one imported array get a fresh id (first wins,
+     *  so existing references keep pointing at the first record). */
+    private void dedupeImportedIds(JSONObject root) {
+        String[] keys = {"plans", "timers", "history", "health", "workouts",
+                "courses", "diary", "timings", "habits", "expenses",
+                "countdowns", "notes"};
+        for (String key : keys) {
+            JSONArray a = root.optJSONArray(key);
+            if (a == null) continue;
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o == null) continue;
+                String id = o.optString("id");
+                if (id.isEmpty() || !seen.add(id)) {
+                    try { o.put("id", Store.newId()); } catch (Exception ignored) {}
+                    seen.add(o.optString("id"));
+                }
+            }
+        }
     }
 
     private JSONArray sanitizeCheckpoints(JSONArray in) throws Exception {
@@ -10451,7 +10678,7 @@ public class MainActivity extends Activity {
                         plan.optString("id"), "snooze");
                 Scheduler.schedulePlan(MainActivity.this, plan);
                 WidgetProvider.updateAll(MainActivity.this);
-                toast("已保存，到点会弹窗提醒你");
+                toast("已保存");
                 dialog.dismiss();
                 if (isNew) {
                     long dueDay = Store.startOfDay(plan.optLong("due"));
@@ -12080,7 +12307,7 @@ public class MainActivity extends Activity {
         row.setMinimumHeight(dp(52));
         row.setPadding(dp(12), dp(8), dp(12), dp(8));
         row.setBackground(ripple(rounded(SOFT2, dp(14), 0), accentAlpha(0x14)));
-        int tileColor = color == RED ? RED : TEAL;
+        int tileColor = color == RED_TEXT ? RED : TEAL;
         FrameLayout tile = new FrameLayout(this);
         tile.setBackground(rounded((tileColor & 0x00FFFFFF) | 0x24000000, dp(9), 0));
         ImageView iv = icon(iconRes, darkenForContrast(tileColor, CARD, 3.1), 17);
@@ -12241,10 +12468,12 @@ public class MainActivity extends Activity {
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, dp(14), 0, 0);
         card.addView(t);
-        TextView s = tv(sub, 13, MUTED, false);
-        s.setGravity(Gravity.CENTER);
-        s.setPadding(0, dp(4), 0, 0);
-        card.addView(s);
+        if (sub != null && !sub.isEmpty()) {
+            TextView s = tv(sub, 13, MUTED, false);
+            s.setGravity(Gravity.CENTER);
+            s.setPadding(0, dp(4), 0, 0);
+            card.addView(s);
+        }
         return card;
     }
 

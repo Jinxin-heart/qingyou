@@ -107,21 +107,35 @@ public final class GitHubSync {
     /** GET data.json; exists=false when the file is not there yet. */
     public static Remote fetch(JSONObject cfg) throws Exception {
         HttpURLConnection conn = open(cfg, apiUrl(cfg, DATA_PATH), "GET");
-        int code = conn.getResponseCode();
-        Remote remote = new Remote();
-        if (code == 404) {
-            // Could be missing file or missing repo; a PUT will surface repo errors.
-            remote.exists = false;
+        try {
+            int code = conn.getResponseCode();
+            Remote remote = new Remote();
+            if (code == 404) {
+                // Could be missing file or missing repo; a PUT will surface repo errors.
+                remote.exists = false;
+                return remote;
+            }
+            if (code != 200) throw new SyncException(code, errorFor(code));
+            JSONObject body = new JSONObject(readAll(conn.getInputStream()));
+            remote.exists = true;
+            remote.sha = body.optString("sha", "");
+            String encoded = body.optString("content", "").replace("\n", "");
+            if (encoded.trim().isEmpty()) {
+                // GitHub omits content for files over ~1MB; never treat
+                // that as an empty data set and overwrite local data.
+                throw new SyncException(-1,
+                        "远程 data.json 内容为空（文件可能过大），已停止同步，本地数据未改动");
+            }
+            remote.content = new String(
+                    Base64.decode(encoded, Base64.DEFAULT), StandardCharsets.UTF_8);
+            if (remote.content.trim().isEmpty()) {
+                throw new SyncException(-1,
+                        "远程 data.json 内容为空，已停止同步，本地数据未改动");
+            }
             return remote;
+        } finally {
+            conn.disconnect();
         }
-        if (code != 200) throw new SyncException(code, errorFor(code));
-        JSONObject body = new JSONObject(readAll(conn.getInputStream()));
-        remote.exists = true;
-        remote.sha = body.optString("sha", "");
-        String encoded = body.optString("content", "").replace("\n", "");
-        remote.content = new String(
-                Base64.decode(encoded, Base64.DEFAULT), StandardCharsets.UTF_8);
-        return remote;
     }
 
     /** PUT a file (create when sha empty, update otherwise). Returns new sha. */
@@ -135,17 +149,24 @@ public final class GitHubSync {
                 content.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP));
         body.put("branch", branch);
         if (sha != null && !sha.isEmpty()) body.put("sha", sha);
+        if (content == null || content.trim().isEmpty()) {
+            throw new SyncException(-1, "要同步的内容为空，已停止上传");
+        }
         HttpURLConnection conn = open(cfg, apiUrl(cfg, path), "PUT");
-        conn.setDoOutput(true);
-        conn.setRequestProperty("Content-Type", "application/json");
-        OutputStream out = conn.getOutputStream();
-        out.write(body.toString().getBytes(StandardCharsets.UTF_8));
-        out.flush();
-        out.close();
-        int code = conn.getResponseCode();
-        if (code != 200 && code != 201) throw new SyncException(code, errorFor(code));
-        JSONObject resp = new JSONObject(readAll(conn.getInputStream()));
-        JSONObject contentObj = resp.optJSONObject("content");
-        return contentObj == null ? "" : contentObj.optString("sha", "");
+        try {
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json");
+            OutputStream out = conn.getOutputStream();
+            out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            out.close();
+            int code = conn.getResponseCode();
+            if (code != 200 && code != 201) throw new SyncException(code, errorFor(code));
+            JSONObject resp = new JSONObject(readAll(conn.getInputStream()));
+            JSONObject contentObj = resp.optJSONObject("content");
+            return contentObj == null ? "" : contentObj.optString("sha", "");
+        } finally {
+            conn.disconnect();
+        }
     }
 }
