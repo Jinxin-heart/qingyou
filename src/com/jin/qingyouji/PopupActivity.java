@@ -32,6 +32,13 @@ public class PopupActivity extends Activity {
     private boolean dark = false;
     private TextView queueBadge;
     private static PopupActivity instance;
+    /** v4.8 states: do / snooze / skip / close-X / tap-outside /
+     *  swipe-down / back. Outside, swipe, X and back all mean the same
+     *  human thing: hide for now, remind again in 5 minutes (1 for the
+     *  test reminder) — never force a button, never silently expire.
+     *  handled guards against double-taps firing two states. */
+    private boolean handled = false;
+    private long shownAt = 0;
 
     /** If a popup is already open, refresh its queue badge. */
     public static boolean refreshQueueBadge() {
@@ -57,6 +64,23 @@ public class PopupActivity extends Activity {
     }
 
     /** After handling the current reminder: show next queued, else finish. */
+    private boolean claim() {
+        if (handled) return false;
+        handled = true;
+        return true;
+    }
+
+    /** Hide-for-now state shared by X / outside tap / swipe / back. */
+    private void hideForNow(String toastText) {
+        if (!claim()) return;
+        int brief = "test".equals(type) ? 1 : 5;
+        if ("test".equals(type)) Scheduler.snoozeTest(this);
+        else if ("timer".equals(type)) Scheduler.snoozeTimer(this, id, brief);
+        else Scheduler.snoozePlan(this, id, brief);
+        Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show();
+        advanceQueue();
+    }
+
     private void advanceQueue() {
         JSONObject root = Store.load(this);
         Store.removeQueuedReminder(root, type, id);
@@ -97,6 +121,8 @@ public class PopupActivity extends Activity {
     }
 
     private void buildUi() {
+        handled = false;
+        shownAt = System.currentTimeMillis();
 
         JSONObject root = Store.load(this);
         final JSONObject settings = Store.settings(root);
@@ -110,7 +136,7 @@ public class PopupActivity extends Activity {
         String detail = "";
         if ("test".equals(type)) {
             title = "测试提醒";
-            detail = "提醒链路正常：闹钟触发、通知和弹窗都到了。\n点「" + Store.labelDo(settings) + "」或「" + Store.labelSkip(settings) + "」关闭，点「" + Store.labelSnooze(settings) + "」1 分钟后再测一次。";
+            detail = "提醒链路正常：闹钟触发、通知和弹窗都到了。\n点「" + Store.labelDo(settings) + "」关闭；点外面先隐去，1 分钟后再提醒。";
         } else if ("timer".equals(type)) {
             JSONObject t = Store.findTimer(root, id);
             if (t != null) {
@@ -164,6 +190,46 @@ public class PopupActivity extends Activity {
                 FrameLayout.LayoutParams.WRAP_CONTENT);
         cardLp.gravity = Gravity.CENTER;
         backdrop.addView(card, cardLp);
+        backdrop.setContentDescription("点外面先隐去，5 分钟后再提醒");
+        backdrop.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                // 700ms guard: ignore the tap that was already in flight
+                // when the popup appeared (also resets per queued item).
+                if (System.currentTimeMillis() - shownAt < 700) return;
+                int n = Store.reminderQueue(Store.load(PopupActivity.this)).length();
+                hideForNow("先隐去，5 分钟后再提醒你"
+                        + (n > 1 ? "（后面还有 " + (n - 1) + " 条）" : ""));
+            }
+        });
+        // Taps on the card itself (title/detail/empty area) stay;
+        // a clear downward swipe on the card also hides it.
+        card.setOnTouchListener(new View.OnTouchListener() {
+            float downY = 0;
+            @Override public boolean onTouch(View v, MotionEvent ev) {
+                if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    downY = ev.getRawY();
+                    return true;
+                }
+                if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                    float dy = Math.max(0, ev.getRawY() - downY);
+                    v.setTranslationY(dy * 0.6f);
+                    v.setAlpha(Math.max(0.45f, 1f - dy / (dp(320) * 1f)));
+                    return true;
+                }
+                if (ev.getActionMasked() == MotionEvent.ACTION_UP
+                        || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                    float dy = ev.getRawY() - downY;
+                    if (dy > dp(88)) {
+                        hideForNow("先隐去，5 分钟后再提醒你");
+                    } else {
+                        v.animate().translationY(0).alpha(1f)
+                                .setDuration(reduceMotion() ? 0 : 220).start();
+                    }
+                    return true;
+                }
+                return false;
+            }
+        });
 
         FrameLayout bellWrap = new FrameLayout(this);
         GradientDrawable bellBg = new GradientDrawable(
@@ -219,13 +285,7 @@ public class PopupActivity extends Activity {
         backdrop.addView(closeX, closeLp);
         closeX.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                int brief = "test".equals(type) ? 1 : 5;
-                if ("test".equals(type)) Scheduler.snoozeTest(PopupActivity.this);
-                else if ("timer".equals(type)) Scheduler.snoozeTimer(PopupActivity.this, id, brief);
-                else Scheduler.snoozePlan(PopupActivity.this, id, brief);
-                Toast.makeText(PopupActivity.this,
-                        brief + " 分钟后再提醒你", Toast.LENGTH_SHORT).show();
-                advanceQueue();
+                hideForNow(("test".equals(type) ? 1 : 5) + " 分钟后再提醒你");
             }
         });
 
@@ -250,6 +310,7 @@ public class PopupActivity extends Activity {
         card.addView(makeButton(Store.labelDo(settings), true, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (!claim()) return;
                 if ("test".equals(type)) Scheduler.cancelTest(PopupActivity.this);
                 else if ("timer".equals(type)) Scheduler.completeTimer(PopupActivity.this, id);
                 else Scheduler.completePlan(PopupActivity.this, id);
@@ -263,6 +324,7 @@ public class PopupActivity extends Activity {
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
+                        if (!claim()) return;
                         if ("test".equals(type)) {
                             Scheduler.snoozeTest(PopupActivity.this);
                         } else if ("timer".equals(type)) {
@@ -278,6 +340,7 @@ public class PopupActivity extends Activity {
         card.addView(makeButton(Store.labelSkip(settings), false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (!claim()) return;
                 if ("test".equals(type)) Scheduler.cancelTest(PopupActivity.this);
                 else if ("timer".equals(type)) Scheduler.skipTimer(PopupActivity.this, id);
                 else Scheduler.skipPlan(PopupActivity.this, id);
@@ -287,6 +350,14 @@ public class PopupActivity extends Activity {
                 advanceQueue();
             }
         }));
+
+        TextView hint = new TextView(this);
+        hint.setText("点外面或下滑卡片也能先隐去，5 分钟后再提醒");
+        hint.setTextSize(12.5f);
+        hint.setTextColor(dark ? 0xFF9DB3AF : 0xFF7A8B86);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(10), 0, 0);
+        card.addView(hint);
 
         LinearLayout rootLayout = new LinearLayout(this);
         rootLayout.addView(backdrop, new LinearLayout.LayoutParams(
@@ -315,13 +386,8 @@ public class PopupActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        // Back = brief snooze (same as the X), never silent expiry.
-        int brief = "test".equals(type) ? 1 : 5;
-        if ("test".equals(type)) Scheduler.snoozeTest(this);
-        else if ("timer".equals(type)) Scheduler.snoozeTimer(this, id, brief);
-        else Scheduler.snoozePlan(this, id, brief);
-        Toast.makeText(this, brief + " 分钟后再提醒你", Toast.LENGTH_SHORT).show();
-        advanceQueue();
+        // Back = hide for now (same as X / outside tap), never expiry.
+        hideForNow(("test".equals(type) ? 1 : 5) + " 分钟后再提醒你");
     }
 
     /** System "remove animations" (animator duration scale 0). */

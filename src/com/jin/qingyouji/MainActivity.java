@@ -155,6 +155,7 @@ public class MainActivity extends Activity {
     private ScrollView pageScroll;
     private FrameLayout shell;
     private View reminderBanner;
+    private String bannerType, bannerId;
     private boolean resumed = false;
     private static MainActivity instance;
     private boolean syncing = false;
@@ -411,6 +412,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (hideBannerForNow()) return;
         if (!navStack.isEmpty()) {
             pageAnimDir = -1; navPop = true;
             switchTab(navStack.remove(navStack.size() - 1)); return;
@@ -671,7 +673,7 @@ public class MainActivity extends Activity {
             boolean active = i == root;
             tabIcons[i].setColorFilter(active ? ON_ACCENT : FAINT);
             tabLabels[i].setTextColor(active ? ON_ACCENT : FAINT);
-            tabLabels[i].setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            applySans(tabLabels[i], active);
             tabPills[i].setBackground(active ? accentGradient(dp(28)) : null);
             tabPills[i].setElevation(active ? dpf(6f) : 0);
             tabViews[i].setSelected(active);
@@ -918,7 +920,7 @@ public class MainActivity extends Activity {
         String subText = greeting() + "，jin"
                 + (todayPendingCount == 0 && overdueCount == 0 ? " · 今天没有待办"
                         : " · 今天还有 " + todayPendingCount + " 件事"
-                        + (overdueCount > 0 ? " · 逾期 " + overdueCount : ""));
+                        + (overdueCount > 0 ? " · 还没做 " + overdueCount : ""));
         TextView greetSub = tv(subText, 13, MUTED, false);
         greetSub.setPadding(dp(2), dp(2), 0, dp(12));
         content.addView(greetSub);
@@ -978,7 +980,7 @@ public class MainActivity extends Activity {
             midRow.setPadding(0, dp(4), 0, 0);
             LinearLayout countCol = new LinearLayout(this);
             countCol.setOrientation(LinearLayout.VERTICAL);
-            TextView remainLabel = tv(diffSec < -60 ? "已逾期"
+            TextView remainLabel = tv(diffSec < -60 ? "时间到了，还没做"
                     : diffSec <= 60 ? "已到时间" : "还有", 12.5f, heroSub, false);
             remainLabel.setPadding(0, 0, 0, 0);
             countCol.addView(remainLabel);
@@ -1282,7 +1284,8 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(10), dp(12), dp(10));
-        row.setBackground(ripple(rounded(SOFT2, dp(16), 0), accentAlpha(0x14)));
+        row.setBackground(ripple(rounded(SOFT2, dp(20), 0), accentAlpha(0x14)));
+        elevateCard(row);
         FrameLayout circle = new FrameLayout(this);
         GradientDrawable cd = new GradientDrawable();
         cd.setShape(GradientDrawable.OVAL);
@@ -1363,6 +1366,23 @@ public class MainActivity extends Activity {
     private void hideReminderBanner() {
         if (reminderBanner != null && shell != null) shell.removeView(reminderBanner);
         reminderBanner = null;
+        bannerType = null; bannerId = null;
+    }
+
+    /** Hide-for-now state for the foreground banner (X / swipe / back). */
+    private boolean hideBannerForNow() {
+        if (reminderBanner == null || bannerType == null) return false;
+        String type = bannerType, id = bannerId;
+        dequeueEntry(type, id);
+        int brief = "test".equals(type) ? 1 : 5;
+        if ("test".equals(type)) Scheduler.snoozeTest(this);
+        else if ("timer".equals(type)) Scheduler.snoozeTimer(this, id, brief);
+        else Scheduler.snoozePlan(this, id, brief);
+        toast("先隐去，" + brief + " 分钟后再提醒你");
+        hideReminderBanner();
+        render();
+        showReminderBanner();
+        return true;
     }
 
     /** Show the head of the reminder queue as a dismissible top banner.
@@ -1375,6 +1395,7 @@ public class MainActivity extends Activity {
         if (entry == null) return;
         final String type = entry.optString("type");
         final String id = entry.optString("id");
+        bannerType = type; bannerId = id;
         final int queued = Store.reminderQueue(root).length();
         JSONObject settings = Store.settings(root);
         final int snoozeMin = "test".equals(type) ? 1
@@ -1385,8 +1406,8 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(13), dp(12), dp(13));
-        card.setBackground(rounded(CARD, dp(22), LINE));
-        card.setElevation(dp(4));
+        card.setBackground(cardBg(dp(22)));
+        elevateCard(card);
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -1481,6 +1502,48 @@ public class MainActivity extends Activity {
         }));
         actions.addView(bannerSub);
         card.addView(actions);
+        TextView bannerHint = tv("上滑或点 ✕ 先隐去，5 分钟后再提醒", 11.5f, FAINT, false);
+        bannerHint.setGravity(Gravity.CENTER);
+        bannerHint.setPadding(0, dp(8), 0, 0);
+        card.addView(bannerHint);
+        // v4.8: swipe the banner up to hide it (same state as the X:
+        // brief snooze, item stays pending). Buttons keep their taps.
+        card.setOnTouchListener(new View.OnTouchListener() {
+            float downY = 0;
+            @Override public boolean onTouch(View v, MotionEvent ev) {
+                if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    downY = ev.getRawY();
+                    return true;
+                }
+                if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                    float dy = Math.min(0, ev.getRawY() - downY);
+                    v.setTranslationY(dy * 0.7f);
+                    v.setAlpha(Math.max(0.4f, 1f + dy / (dp(260) * 1f)));
+                    return true;
+                }
+                if (ev.getActionMasked() == MotionEvent.ACTION_UP
+                        || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                    float dy = ev.getRawY() - downY;
+                    if (dy < -dp(56)) {
+                        dequeueEntry(type, id);
+                        int brief = "test".equals(type) ? 1 : 5;
+                        if ("test".equals(type)) Scheduler.snoozeTest(MainActivity.this);
+                        else if ("timer".equals(type))
+                            Scheduler.snoozeTimer(MainActivity.this, id, brief);
+                        else Scheduler.snoozePlan(MainActivity.this, id, brief);
+                        toast("先隐去，" + brief + " 分钟后再提醒你");
+                        hideReminderBanner();
+                        render();
+                        showReminderBanner();
+                    } else {
+                        v.animate().translationY(0).alpha(1f)
+                                .setDuration(dur(220)).setInterpolator(appleEase()).start();
+                    }
+                    return true;
+                }
+                return false;
+            }
+        });
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1588,6 +1651,15 @@ public class MainActivity extends Activity {
                     }
                     canvas.drawPath(p, wave);
                 }
+                // v4.8 inner outline: hero edge reads on pale background
+                Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+                edge.setStyle(Paint.Style.STROKE);
+                edge.setStrokeWidth(dpf(1.2f));
+                edge.setColor(darkMode ? 0x40FFFFFF : 0x400B6B6B);
+                float inset = dpf(0.6f);
+                canvas.drawRoundRect(new android.graphics.RectF(
+                        inset, inset, w - inset, h - inset),
+                        r, r, edge);
                 canvas.restore();
             }
         };
@@ -1963,7 +2035,9 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(10), dp(12), dp(10));
-        row.setBackground(ripple(cardBg(dp(20)), accentAlpha(0x14)));
+        row.setBackground(ripple(overdue
+                ? outlinedCardBg(dp(20), darkMode ? 0x80FF6961 : 0x59D70015, 1.5f)
+                : cardBg(dp(20)), accentAlpha(0x14)));
         elevateCard(row);
         FrameLayout circle = new FrameLayout(this);
         GradientDrawable cd = new GradientDrawable();
@@ -2015,7 +2089,7 @@ public class MainActivity extends Activity {
                 + ("其他".equals(p.optString("category", "其他")) ? ""
                         : " · " + p.optString("category", "其他"))
                 + ("不重复".equals(repeat) || "仅一次".equals(repeat) ? "" : " · " + repeat)
-                + (overdue ? " · 已过期" : "");
+                + (overdue ? " · 还没做" : "");
         TextView metaTv = tv(meta, 12.5f, overdue ? RED_TEXT : MUTED, overdue);
         metaTv.setPadding(0, dp(2), 0, 0);
         metaTv.setMaxLines(1);
@@ -5695,8 +5769,8 @@ public class MainActivity extends Activity {
         searchBox.setOrientation(LinearLayout.HORIZONTAL);
         searchBox.setGravity(Gravity.CENTER_VERTICAL);
         searchBox.setPadding(dp(14), dp(4), dp(14), dp(4));
-        searchBox.setBackground(rounded(CARD, dp(12), 0));
-        searchBox.setElevation(0);
+        searchBox.setBackground(cardBg(dp(14)));
+        elevateCard(searchBox);
         ImageView searchIcon = icon(R.drawable.ic_search, FAINT, 19);
         searchBox.addView(searchIcon, new LinearLayout.LayoutParams(dp(19), dp(19)));
         final EditText searchInput = new EditText(this);
@@ -5920,7 +5994,7 @@ public class MainActivity extends Activity {
         meta.addView(chipView(p.optString("category", "其他"), SOFT, TEAL_DEEP));
         meta.addView(chipView(Store.repeatLabel(p), SOFT2, MUTED));
         if (important) meta.addView(chipView("重要", AMBER_SOFT, AMBER_TEXT));
-        if (overdue) meta.addView(chipView("已逾期", RED_SOFT, RED_TEXT));
+        if (overdue) meta.addView(chipView("还没做", RED_SOFT, RED_TEXT));
         if (skipped) meta.addView(chipView("已跳过", SOFT2, MUTED));
         long snoozedUntil = p.optLong("snoozedUntil");
         if (!skipped && snoozedUntil > now) {
@@ -6107,48 +6181,86 @@ public class MainActivity extends Activity {
     private void showPlanActions(final JSONObject p) {
         final Dialog dialog = bottomSheet();
         LinearLayout sheet = sheetLayout(dialog);
+        boolean skipped = Store.isSkippedState(p);
+        boolean pastDue = !skipped && p.optLong("due") < System.currentTimeMillis();
+        // Header: icon tile + title + status chip (v4.8 component sheet)
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(2), dp(2), dp(2), dp(4));
+        FrameLayout tile = new FrameLayout(this);
+        tile.setBackground(tileGradient(TEAL, dp(13)));
+        ImageView tileIcon = icon(R.drawable.ic_calendar, Color.WHITE, 20);
+        FrameLayout.LayoutParams tileIconLp =
+                new FrameLayout.LayoutParams(dp(20), dp(20));
+        tileIconLp.gravity = Gravity.CENTER;
+        tile.addView(tileIcon, tileIconLp);
+        head.addView(tile, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout headTexts = new LinearLayout(this);
+        headTexts.setOrientation(LinearLayout.VERTICAL);
+        headTexts.setPadding(dp(12), 0, dp(8), 0);
         TextView title = tv(p.optString("title"), 17, INK, true);
-        title.setPadding(dp(4), dp(2), dp(4), dp(2));
-        sheet.addView(title);
+        title.setPadding(0, 0, 0, 0);
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        headTexts.addView(title);
         String summary = Store.fmtDateTime(p.optLong("due")) + " · "
-                + p.optString("category", "其他") + " · " + Store.repeatLabel(p)
-                + (p.optString("note").trim().isEmpty() ? ""
-                        : "\n" + p.optString("note").trim());
-        TextView summaryTv = tv(summary, 13.5f, MUTED, false);
-        summaryTv.setPadding(dp(4), 0, dp(4), dp(10));
-        summaryTv.setLineSpacing(dp(3), 1f);
-        sheet.addView(summaryTv);
-        sheet.addView(sheetRow(R.drawable.ic_check,
-                "修改状态（当前：" + (Store.isSkippedState(p) ? "已跳过" : "待处理") + "）", INK,
-                new View.OnClickListener() {
+                + p.optString("category", "其他") + " · " + Store.repeatLabel(p);
+        TextView summaryTv = tv(summary, 12.5f, MUTED, false);
+        summaryTv.setPadding(0, dp(2), 0, 0);
+        summaryTv.setMaxLines(1);
+        summaryTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        headTexts.addView(summaryTv);
+        head.addView(headTexts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(chipView(skipped ? "已跳过" : pastDue ? "还没做" : "待处理",
+                skipped ? SOFT2 : pastDue ? RED_SOFT : SOFT,
+                skipped ? MUTED : pastDue ? RED_TEXT : TEAL_DEEP));
+        sheet.addView(head);
+        String note = p.optString("note").trim();
+        if (!note.isEmpty()) {
+            TextView noteTv = tv(note, 13.5f, MUTED, false);
+            noteTv.setLineSpacing(dp(3), 1f);
+            noteTv.setPadding(dp(14), dp(10), dp(14), dp(10));
+            noteTv.setBackground(rounded(SOFT, dp(14), 0));
+            LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            noteLp.setMargins(0, dp(4), 0, dp(6));
+            noteTv.setLayoutParams(noteLp);
+            sheet.addView(noteTv);
+        }
+        sheet.addView(sheetRow(R.drawable.ic_check, "修改状态",
+                "当前：" + (skipped ? "已跳过" : pastDue ? "还没做" : "待处理"),
+                INK, new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         dialog.dismiss();
                         showPlanStatusSheet(p);
                     }
                 }));
-        sheet.addView(sheetRow(R.drawable.ic_edit, "编辑规划", INK,
-                new View.OnClickListener() {
+        sheet.addView(sheetRow(R.drawable.ic_edit, "编辑规划",
+                "时间、重复、提醒都能改", INK, new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         dialog.dismiss();
                         showPlanEditor(p);
                     }
                 }));
-        sheet.addView(sheetRow(R.drawable.ic_calendar_add, "同步到系统日历", INK,
-                new View.OnClickListener() {
+        sheet.addView(sheetRow(R.drawable.ic_calendar_add, "同步到系统日历",
+                "在手机日历里也显示一条", INK, new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         dialog.dismiss();
                         syncToCalendar(p);
                     }
                 }));
-        sheet.addView(sheetRow(R.drawable.ic_share, "分享到钉钉 / 微信", INK,
-                new View.OnClickListener() {
+        sheet.addView(sheetRow(R.drawable.ic_share, "分享到钉钉 / 微信",
+                "把这条规划发给别人", INK, new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         dialog.dismiss();
                         sharePlan(p);
                     }
                 }));
-        sheet.addView(sheetRow(R.drawable.ic_trash, "删除规划", RED_TEXT,
-                new View.OnClickListener() {
+        sheet.addView(sheetRow(R.drawable.ic_trash, "删除规划",
+                "删掉后可以撤销", RED_TEXT, new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         dialog.dismiss();
                         confirmDeletePlan(p);
@@ -6605,7 +6717,7 @@ public class MainActivity extends Activity {
         rateTv.setPadding(0, 0, 0, 0);
         top.addView(rateTv);
         TextView counts = tv("完成 " + done + "/" + dueTotal
-                + (overdue > 0 ? " · 逾期 " + overdue : "")
+                + (overdue > 0 ? " · 还没做 " + overdue : "")
                 + (skipped > 0 ? " · 跳过 " + skipped : "")
                 + (future > 0 ? " · 未来 " + future : ""),
                 12.5f, MUTED, false);
@@ -6981,7 +7093,7 @@ public class MainActivity extends Activity {
         row.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (done || skipped || overdue) {
-            TextView st = tv(done ? "已完成" : skipped ? "已跳过" : "已逾期",
+            TextView st = tv(done ? "已完成" : skipped ? "已跳过" : "还没做",
                     11.5f, done ? GREEN_TEXT : skipped ? FAINT : RED_TEXT, true);
             st.setPadding(dp(6), 0, 0, 0);
             row.addView(st);
@@ -7345,7 +7457,7 @@ public class MainActivity extends Activity {
                 if (m != null) {
                     if (m[0] > 0) cellCd.append("，已完成 ").append(m[0]);
                     if (m[1] > 0) cellCd.append("，待完成 ").append(m[1]);
-                    if (m[2] > 0) cellCd.append("，已逾期 ").append(m[2]);
+                    if (m[2] > 0) cellCd.append("，还没做 ").append(m[2]);
                     if (m[3] > 0) cellCd.append("，已跳过 ").append(m[3]);
                 }
                 cellWrap.setContentDescription(cellCd.toString());
@@ -7369,7 +7481,7 @@ public class MainActivity extends Activity {
         legend.setPadding(0, dp(4), 0, 0);
         legend.addView(legendItem(GREEN, "已完成"));
         legend.addView(legendItem(TEAL_BRIGHT, "待完成"));
-        legend.addView(legendItem(RED, "已逾期"));
+        legend.addView(legendItem(RED, "还没做"));
         legend.addView(legendItem(FAINT, "已跳过"));
         calCard.addView(legend);
 
@@ -7485,13 +7597,13 @@ public class MainActivity extends Activity {
                 texts.addView(t);
                 TextView s2 = tv(plan.optString("category", "其他") + " · "
                         + Store.fmtTime(occAt) + " · " + Store.repeatLabel(plan)
-                        + (overdue ? " · 已逾期" : " · 待完成"), 12.5f,
+                        + (overdue ? " · 还没做" : " · 待完成"), 12.5f,
                         overdue ? RED_TEXT : MUTED, false);
                 s2.setPadding(0, dp(2), 0, 0);
                 texts.addView(s2);
                 row.addView(texts, new LinearLayout.LayoutParams(0,
                         ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                TextView stChip = chipView(overdue ? "已逾期 ▾" : "待处理 ▾",
+                TextView stChip = chipView(overdue ? "还没做 ▾" : "待处理 ▾",
                         overdue ? RED_SOFT : SOFT, overdue ? RED_TEXT : TEAL_DEEP);
                 stChip.setMinHeight(dp(48));
                 stChip.setGravity(Gravity.CENTER);
@@ -8250,7 +8362,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 4.7", new View.OnClickListener() {
+                "版本 4.8", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -8260,7 +8372,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v4.7", new View.OnClickListener() {
+                "v4.8", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -8268,7 +8380,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v4.7 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v4.8 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -9223,6 +9335,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v4.8", "规划卡加描边，在浅色背景上看得清；过了时间统一说「还没做」，不再说过期逾期。弹出选择框全换新版组件：描边卡片行、渐变图标、副标题和箭头。提醒弹窗点外面或下滑就能先隐去，5 分钟后再提醒，不必非点按钮；前台横幅上滑也能隐去。"},
                 {"v4.7", "修输入框占位符又粗又大、光标压字：占位符改正常字重浅灰，输入后才变正文样式，光标改青色细条。加好看组件：全 App 统一内置思源黑体、空状态插画、柱状图渐变轨道加生长动画。包变大是字体资源，正常 App 大小。"},
                 {"v4.6", "组件统一美化：输入框聚焦青边、滑杆/开关/进度条渐变、空状态光晕插画、玻璃提示、弹窗圆角加大；设置数据页显示本地占用大小和记录条数，纯文本不占空间。"},
                 {"v4.5", "界面大升级：悬浮玻璃底栏、青色氛围背景、卡片分层阴影、英雄卡加深加光晕；完成打勾有弹出动画，数字会滚动，新建按钮会旋转。"},
@@ -12219,6 +12332,19 @@ public class MainActivity extends Activity {
 
     // ---------- bottom sheet helpers ----------
 
+    /** v4.8 sheet component material: soft gradient + clear outline. */
+    private GradientDrawable sheetBg() {
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                darkMode ? new int[]{0xFF26262A, CARD}
+                        : new int[]{0xFFFFFFFF, tint(TEAL_BRIGHT, 0.95f)});
+        float r = dp(28);
+        d.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
+        d.setStroke(Math.max(1, (int) dpf(1.2f)),
+                darkMode ? 0x4DFFFFFF : 0x2E0B6B6B);
+        return d;
+    }
+
     private Dialog bottomSheet() {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -12229,9 +12355,7 @@ public class MainActivity extends Activity {
         final LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setPadding(dp(20), dp(8), dp(20), dp(22));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(CARD);
-        bg.setCornerRadii(new float[]{dp(26), dp(26), dp(26), dp(26), dp(26), dp(26), dp(26), dp(26)});
+        GradientDrawable bg = sheetBg();
         sheet.setBackground(bg);
         // header row: grab handle (drag down to dismiss) + close button.
         // v2.9: panels must be easy to close — X, outside tap, swipe down.
@@ -12319,10 +12443,7 @@ public class MainActivity extends Activity {
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setPadding(dp(20), dp(8), dp(20), dp(22));
-        GradientDrawable outerBg = new GradientDrawable();
-        outerBg.setColor(CARD);
-        outerBg.setCornerRadii(new float[]{dp(26), dp(26), dp(26), dp(26),
-                dp(26), dp(26), dp(26), dp(26)});
+        GradientDrawable outerBg = sheetBg();
         outer.setBackground(outerBg);
         if (sheet instanceof LinearLayout
                 && ((LinearLayout) sheet).getChildCount() > 0) {
@@ -12366,6 +12487,18 @@ public class MainActivity extends Activity {
             window.setWindowAnimations(0);
         }
         dialog.show();
+        // v4.8: rows cascade in (first 8), transform/opacity only.
+        if (sheet instanceof LinearLayout) {
+            LinearLayout lin2 = (LinearLayout) sheet;
+            for (int i = 0; i < Math.min(8, lin2.getChildCount()); i++) {
+                View child = lin2.getChildAt(i);
+                child.setAlpha(0f);
+                child.setTranslationY(dp(14));
+                child.animate().alpha(1f).translationY(0)
+                        .setStartDelay(dur(40 + i * 35))
+                        .setDuration(dur(260)).setInterpolator(appleEase()).start();
+            }
+        }
         outer.setTranslationY(dp(56));
         outer.setAlpha(0.4f);
         outer.animate().translationY(0).alpha(1f).setDuration(dur(320))
@@ -12373,29 +12506,57 @@ public class MainActivity extends Activity {
                 .start();
     }
 
-    private View sheetRow(int iconRes, String label, int color, View.OnClickListener listener) {
+    private View sheetRow(int iconRes, String label, int color,
+                          View.OnClickListener listener) {
+        return sheetRow(iconRes, label, null, color, listener);
+    }
+
+    /** v4.8 action-sheet row component: outlined card material, gradient
+     *  icon tile, optional subtitle, chevron. Used by every sheet. */
+    private View sheetRow(int iconRes, String label, String sub, int color,
+                          View.OnClickListener listener) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(52));
-        row.setPadding(dp(12), dp(8), dp(12), dp(8));
-        row.setBackground(ripple(rounded(SOFT2, dp(14), 0), accentAlpha(0x14)));
+        row.setMinimumHeight(dp(56));
+        row.setPadding(dp(12), dp(9), dp(10), dp(9));
+        row.setBackground(ripple(color == RED_TEXT
+                ? outlinedCardBg(dp(16), darkMode ? 0x59FF6961 : 0x33D70015, 1.2f)
+                : cardBg(dp(16)), accentAlpha(0x14)));
+        elevateCard(row);
         int tileColor = color == RED_TEXT ? RED : TEAL;
         FrameLayout tile = new FrameLayout(this);
-        tile.setBackground(rounded((tileColor & 0x00FFFFFF) | 0x24000000, dp(9), 0));
-        ImageView iv = icon(iconRes, darkenForContrast(tileColor, CARD, 3.1), 17);
-        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(17), dp(17));
+        tile.setBackground(tileGradient(tileColor, dp(11)));
+        ImageView iv = icon(iconRes, Color.WHITE, 18);
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(18), dp(18));
         ivLp.gravity = Gravity.CENTER;
         tile.addView(iv, ivLp);
-        row.addView(tile, new LinearLayout.LayoutParams(dp(32), dp(32)));
-        TextView t = tv(label, 15.5f, color, false);
-        t.setPadding(dp(12), 0, 0, 0);
-        row.addView(t);
+        row.addView(tile, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(12), 0, dp(6), 0);
+        TextView t = tv(label, 15.5f, color, color == RED_TEXT);
+        t.setPadding(0, 0, 0, 0);
+        t.setMaxLines(1);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(t);
+        if (sub != null && !sub.isEmpty()) {
+            TextView st = tv(sub, 12, MUTED, false);
+            st.setPadding(0, dp(1), 0, 0);
+            st.setMaxLines(1);
+            st.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            texts.addView(st);
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView chev = icon(R.drawable.ic_chevron, FAINT, 16);
+        row.addView(chev, new LinearLayout.LayoutParams(dp(16), dp(16)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, dp(3), 0, dp(3));
+        lp.setMargins(0, dp(4), 0, dp(4));
         row.setLayoutParams(lp);
         feedback(row);
+        row.setContentDescription(label);
         row.setOnClickListener(listener);
         return row;
     }
@@ -12511,7 +12672,18 @@ public class MainActivity extends Activity {
                 darkMode ? new int[]{0xFF26262A, CARD}
                         : new int[]{0xFFFFFFFF, tint(TEAL_BRIGHT, 0.94f)});
         d.setCornerRadius(radiusPx * cornerPct / 100f);
-        d.setStroke(Math.max(1, dp(1) / 2), darkMode ? 0x33FFFFFF : 0x1A0B6B6B);
+        // v4.8: clear outline so white cards read against the pale
+        // ambient background (user screenshot: borderless plan card).
+        d.setStroke(Math.max(1, (int) dpf(1.2f)),
+                darkMode ? 0x4DFFFFFF : 0x380B6B6B);
+        return d;
+    }
+    /** Card material with an explicit outline color/width (e.g. a
+     *  not-yet-done plan gets a warm outline, normal plans teal-gray). */
+    private GradientDrawable outlinedCardBg(int radiusPx, int strokeColor,
+                                            float strokeDp) {
+        GradientDrawable d = cardBg(radiusPx);
+        d.setStroke(Math.max(1, (int) dpf(strokeDp)), strokeColor);
         return d;
     }
     private void elevateCard(View v) {
@@ -12596,9 +12768,21 @@ public class MainActivity extends Activity {
         mainHandler.postDelayed(after, dur(340));
     }
 
+    /** v4.8 component material: former flat gray fills (SOFT2/SOFT/CARD)
+     *  render as a soft gradient with a hairline outline, so every legacy
+     *  button/track/chip caller upgrades without touching call sites. */
     private GradientDrawable rounded(int fill, int radiusPx, int strokeColor) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(fill);
+        GradientDrawable d;
+        if (fill == SOFT2 || fill == SOFT || fill == CARD) {
+            d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    darkMode ? new int[]{shade(fill, 1.18f), fill}
+                            : new int[]{0xFFFFFFFF, fill});
+            if (strokeColor == 0)
+                strokeColor = darkMode ? 0x2EFFFFFF : 0x1F0B6B6B;
+        } else {
+            d = new GradientDrawable();
+            d.setColor(fill);
+        }
         d.setCornerRadius(radiusPx * cornerPct / 100f);
         if (strokeColor != 0) d.setStroke(Math.max(1, dp(1)), strokeColor);
         return d;
@@ -12843,12 +13027,10 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 boolean empty = e.getText() == null || e.getText().length() == 0;
                 if (empty) {
-                    e.setTypeface(Typeface.DEFAULT);
+                    applySans(e, false);
                     e.setTextSize(Math.min(sizeSp, 15f) * fontScalePct / 100f);
                 } else {
-                    e.setTypeface(bold
-                            ? Typeface.create("sans-serif-medium", Typeface.BOLD)
-                            : Typeface.DEFAULT);
+                    applySans(e, bold);
                     e.setTextSize(sizeSp * fontScalePct / 100f);
                 }
             }
@@ -12930,12 +13112,12 @@ public class MainActivity extends Activity {
         if (selected) {
             chip.setBackground(ripple(accentGradient(dp(12)), 0x33FFFFFF));
             chip.setTextColor(ON_ACCENT);
-            chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            applySans(chip, true);
             chip.setElevation(0);
         } else {
             chip.setBackground(ripple(rounded(SOFT2, dp(10), 0), accentAlpha(0x1A)));
             chip.setTextColor(INK);
-            chip.setTypeface(Typeface.DEFAULT);
+            applySans(chip, false);
             chip.setElevation(0);
         }
     }

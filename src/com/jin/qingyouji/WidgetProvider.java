@@ -114,7 +114,7 @@ public class WidgetProvider extends AppWidgetProvider {
             views.setTextViewText(R.id.widget_next, "暂无规划，点开添加");
         }
         String sub = (pendingToday > 0 ? "今日待办 " + pendingToday + " 条" : "今日已安排完")
-                + (overdue > 0 ? " · 逾期 " + overdue : "");
+                + (overdue > 0 ? " · 还没做 " + overdue : "");
         if (!timers.isEmpty()) sub += " · 快捷提醒 " + timers.size() + " 个";
         views.setTextViewText(R.id.widget_sub, sub);
         views.setViewVisibility(R.id.widget_sub, small ? View.GONE : View.VISIBLE);
