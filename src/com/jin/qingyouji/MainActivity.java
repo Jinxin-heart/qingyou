@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
     private FrameLayout centerCircle;
     private ImageView centerIcon;
     private TextView centerLabel;
-    private int currentTab = 0; // 0 today(default), 1 calendar, 2 timers, 3 settings, 4 all plans
+    private int currentTab = 0; // 0 today, 1 calendar, 2 workbench hub, 3 settings, 4 all, 5-9 workbench sub, 10 short timers
     private boolean showCompletedToday = false;
     private String allQuery = "";
     private String allCategory = "全部";
@@ -168,6 +168,13 @@ public class MainActivity extends Activity {
         requestNotificationPermissionIfNeeded();
         Scheduler.rescheduleAll(this);
         render();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (currentTab >= 5) { switchTab(2); return; }
+        if (currentTab != 0) { switchTab(0); return; }
+        super.onBackPressed();
     }
 
     @Override
@@ -267,9 +274,9 @@ public class MainActivity extends Activity {
         wrap.addView(bar, barLp);
 
         final int[] slotTab = {0, 1, -1, 2, 3};
-        final String[] slotName = {"今日", "日历", "新建", "短时", "设置"};
+        final String[] slotName = {"今日", "日历", "新建", "工作台", "设置"};
         final int[] slotIcon = {R.drawable.ic_today, R.drawable.ic_calendar,
-                R.drawable.ic_plus, R.drawable.ic_timer, R.drawable.ic_settings};
+                R.drawable.ic_plus, R.drawable.ic_grid, R.drawable.ic_settings};
 
         for (int slot = 0; slot < 5; slot++) {
             final int idx = slotTab[slot];
@@ -345,7 +352,7 @@ public class MainActivity extends Activity {
     private void refreshNav(boolean animate) {
         for (int i = 0; i < 4; i++) {
             if (tabViews[i] == null) continue;
-            boolean active = i == currentTab;
+            boolean active = i == currentTab || (i == 2 && currentTab >= 5);
             tabIcons[i].setColorFilter(active ? TEAL : FAINT);
             tabLabels[i].setTextColor(active ? TEAL : FAINT);
             tabLabels[i].setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -393,13 +400,14 @@ public class MainActivity extends Activity {
         JSONObject root = Store.load(this);
         if (currentTab == 0) renderToday(root);
         else if (currentTab == 1) renderCalendarStats(root);
-        else if (currentTab == 2) renderTimers(root);
+        else if (currentTab == 2) renderWorkbenchHub(root);
         else if (currentTab == 4) renderAll(root);
         else if (currentTab == 5) renderHealth(root);
         else if (currentTab == 6) renderGym(root);
         else if (currentTab == 7) renderStudy(root);
         else if (currentTab == 8) renderDiary(root);
         else if (currentTab == 9) renderFocusTimer(root);
+        else if (currentTab == 10) renderTimers(root);
         else renderSettings(root);
         lastRenderedTab = currentTab;
         if (monthAnimDir != 0 && content.getChildCount() > 0) {
@@ -751,7 +759,7 @@ public class MainActivity extends Activity {
         back.setBackground(ripple(rounded(SOFT2, dp(20), 0), accentAlpha(0x1A)));
         feedback(back);
         back.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { switchTab(0); }
+            @Override public void onClick(View v) { switchTab(2); }
         });
         head.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
         LinearLayout texts = new LinearLayout(this);
@@ -843,7 +851,7 @@ public class MainActivity extends Activity {
 
     private void addWorkbenchOverview(final JSONObject root, float progress,
                                       List<JSONObject> focus, long now) {
-        content.addView(sectionTitle("工作台"));
+        content.addView(sectionTitle("工作台 · 健康 / 计时 / 学习都在这里"));
         LinearLayout card = cardLayout();
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
@@ -946,11 +954,10 @@ public class MainActivity extends Activity {
         row3.addView(entryCard(R.drawable.ic_timer, "行为计时",
                 activeT2 == null ? "正计时 / 倒计时，统计投入时长"
                         : "计时中 · " + activeT2.optString("title"), 9));
-        View spacerCard = new View(this);
-        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(0, 1, 1f);
-        spLp.setMargins(dp(4), 0, dp(4), 0);
-        spacerCard.setLayoutParams(spLp);
-        row3.addView(spacerCard);
+        int timerCount = Store.sortedTimers(root).size();
+        row3.addView(entryCard(R.drawable.ic_bell, "短时提醒",
+                timerCount == 0 ? "喝水 / 活动 / 护眼一键开始"
+                        : timerCount + " 个进行中", 10));
         content.addView(row3);
     }
 
@@ -1058,6 +1065,111 @@ public class MainActivity extends Activity {
             row.addView(btns[i]);
         }
         return row;
+    }
+
+
+    // ---------- 工作台 hub (v1.8 discoverability) ----------
+
+    private void renderWorkbenchHub(final JSONObject root) {
+        final long now = System.currentTimeMillis();
+        TextView title = tv("工作台", 28, INK, true);
+        title.setPadding(dp(2), dp(10), 0, dp(2));
+        content.addView(title);
+        TextView sub = tv("计时、健康、健身、学习、复盘都在这里", 13.5f, MUTED, false);
+        sub.setPadding(dp(2), 0, 0, dp(16));
+        content.addView(sub);
+
+        JSONObject active = Store.activeTimer(root);
+        if (active != null) {
+            boolean cd = "countdown".equals(active.optString("mode"));
+            long shown = cd ? Math.max(0, (active.optLong("endsAt") - now) / 1000)
+                    : activeElapsedSec(active, now);
+            LinearLayout banner = cardLayout();
+            banner.setBackground(ripple(gradient(ACCENT_A, ACCENT_B, dp(24)), 0x33FFFFFF));
+            TextView bt = tv((cd ? "倒计时中 · " : "计时中 · ")
+                    + active.optString("title") + "  " + fmtDuration(shown),
+                    17, Color.WHITE, true);
+            bt.setPadding(0, 0, 0, 0);
+            banner.addView(bt);
+            TextView bs = tv("点这里查看 / 结束确认", 12.5f, 0xE6FFFFFF, false);
+            bs.setPadding(0, dp(3), 0, 0);
+            banner.addView(bs);
+            feedback(banner);
+            banner.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { switchTab(9); }
+            });
+            content.addView(banner);
+        }
+
+        long startToday = Store.startOfDay(now);
+        String timerSummary = active != null
+                ? ("countdown".equals(active.optString("mode")) ? "倒计时中 · " : "计时中 · ")
+                        + active.optString("title")
+                : "今日已投入 " + fmtDurationCn(
+                        Store.timingTotalSeconds(root, startToday, now + 1));
+        content.addView(hubCard(R.drawable.ic_timer, "行为计时",
+                "正计时 / 倒计时，结束确认后统计时长", timerSummary, 9, true));
+        content.addView(hubCard(R.drawable.ic_moon, "健康记录",
+                "睡眠、步数、喝水、体重按天记录", healthSub(root, now), 5, false));
+        content.addView(hubCard(R.drawable.ic_activity, "健身记录",
+                "记录每次训练，看本周坚持了多少", gymSub(root, now), 6, false));
+        content.addView(hubCard(R.drawable.ic_list, "学习",
+                "课程进度、考试倒计时、复习提醒", studySub(root, now), 7, false));
+        JSONObject diary = Store.diaryForDay(root, now);
+        content.addView(hubCard(R.drawable.ic_edit, "每日复盘",
+                "一句话日记，记下今天的心情",
+                diary == null ? "今天还没写" : diary.optString("mood") + " 已记录", 8, false));
+        int timerCount = Store.sortedTimers(root).size();
+        content.addView(hubCard(R.drawable.ic_bell, "短时提醒",
+                "喝水、活动、护眼，到点弹窗提醒",
+                timerCount == 0 ? "暂无进行中" : timerCount + " 个进行中", 10, false));
+    }
+
+    private View hubCard(int iconRes, String title, String desc, String summary,
+                         final int tab, boolean highlight) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(18), dp(18), dp(16), dp(18));
+        card.setBackground(ripple(highlight
+                ? gradient(ACCENT_A, ACCENT_B, dp(24))
+                : rounded(CARD, dp(24), 0), accentAlpha(0x1A)));
+        card.setElevation(dp(2));
+        FrameLayout iconWrap = new FrameLayout(this);
+        iconWrap.setBackground(rounded(highlight ? 0x33FFFFFF : SOFT, dp(20), 0));
+        ImageView iv = icon(iconRes, highlight ? Color.WHITE : TEAL, 24);
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(24), dp(24));
+        ivLp.gravity = Gravity.CENTER;
+        iconWrap.addView(iv, ivLp);
+        card.addView(iconWrap, new LinearLayout.LayoutParams(dp(50), dp(50)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(15), 0, dp(8), 0);
+        TextView t = tv(title, 17.5f, highlight ? Color.WHITE : INK, true);
+        t.setPadding(0, 0, 0, 0);
+        texts.addView(t);
+        TextView d = tv(desc, 12.5f, highlight ? 0xE6FFFFFF : MUTED, false);
+        d.setPadding(0, dp(2), 0, 0);
+        texts.addView(d);
+        TextView sm = tv(summary, 12.5f, highlight ? Color.WHITE : TEAL_DEEP, true);
+        sm.setPadding(0, dp(5), 0, 0);
+        sm.setMaxLines(1);
+        sm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(sm);
+        card.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView chev = tv("›", 24, highlight ? Color.WHITE : FAINT, false);
+        chev.setPadding(0, 0, 0, dp(2));
+        card.addView(chev);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(2), 0, dp(2), dp(12));
+        card.setLayoutParams(lp);
+        feedback(card);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { switchTab(tab); }
+        });
+        return card;
     }
 
     // ---------- 健康 ----------
@@ -2623,12 +2735,7 @@ public class MainActivity extends Activity {
     // ---------- 短时 ----------
 
     private void renderTimers(JSONObject root) {
-        TextView title = tv("短时提醒", 25, INK, true);
-        title.setPadding(dp(2), dp(8), 0, dp(2));
-        content.addView(title);
-        TextView sub = tv("喝水、活动、护眼这类短期活动，一键开始", 14, MUTED, false);
-        sub.setPadding(dp(2), 0, 0, dp(16));
-        content.addView(sub);
+        subPageHead("短时提醒", "喝水、活动、护眼这类短期活动，一键开始");
 
         // 2x2 preset cards
         LinearLayout row1 = new LinearLayout(this);
@@ -3868,6 +3975,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v1.8", "底部「短时」换成「工作台」：行为计时、健康、健身、学习、复盘、短时提醒集中在一个入口页，再也不用找。"},
                 {"v1.7", "工作台进驻：今日页概览、健康/健身/学习/每日复盘；新增行为计时器（正计时+倒计时，结束确认保存，按行为统计时长）；全部本地，无需电脑同步。"},
                 {"v1.6", "年月选择改分页式，打开即见当前年；全站点击切换动画；深色配色与间距再打磨。"},
                 {"v1.5", "年份选择居中当前年、分区更清晰；卡片按钮等高单行；页面切换与卡片入场动画；深色配色更干净。"},
@@ -3898,10 +4006,10 @@ public class MainActivity extends Activity {
                 "今日页先展示今天的待办，不足 5 条会用明天之后的安排补齐；今天超过 5 条则全部展示。",
                 "到点弹窗并震动，需要你手动选做 / 晚点做 / 今日不做；之后补做了也能回 App 改状态，统计会同步。",
                 "日历页左右滑动切换月份，点年月快速跳转到任意年份月份。",
-                "短时提醒在今日页和底部「短时」页，喝水活动一键开始，可设时段内重复。",
+                "点底部「工作台」：行为计时（正计时/倒计时）、健康、健身、学习、每日复盘、短时提醒都在里面。",
                 "规划可同步到系统日历，也可分享到钉钉、微信。",
                 "桌面长按空白处添加「青悠记」小组件，看下一条规划。",
-                "今日页「工作台」可记录健康、健身、学习进度和每日复盘，数据都在本地并随备份一起导出。",
+                "今日页也有工作台概览和入口；所有记录都在本地并随备份一起导出。",
                 "数据只存手机本地，可在设置里导出备份、导入恢复。",
         };
         for (String line : lines) {
