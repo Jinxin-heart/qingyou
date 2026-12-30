@@ -558,6 +558,18 @@ public class MainActivity extends Activity {
                 : "今天安排 · 做完 " + doneToday + "/" + totalToday
                         + (skippedToday > 0 ? " · 已跳过 " + skippedToday : ""));
 
+        // v5.8: truly-empty hero is compact (one line + new button,
+        // no big 0, no empty next box), so it has no heroBig/next
+        // slots. Crossing empty<->non-empty swaps the region same
+        // frame (no fade); has<->done keeps mutating in place at
+        // the same height, so completion never jumps or flashes.
+        boolean heroEmptyNow = totalToday == 0 && upcoming.isEmpty()
+                && todayPending.isEmpty();
+        boolean heroBuiltEmpty =
+                findTagged(region, "heroBig") == null;
+        if (heroEmptyNow != heroBuiltEmpty) {
+            refreshTodayRegion(); return;
+        }
         // ---- hero in place ----
         TextView slot = (TextView) findTagged(region, "heroSlot");
         TextView pill = (TextView) findTagged(region, "heroPill");
@@ -631,7 +643,7 @@ public class MainActivity extends Activity {
             }
             String titleText = totalToday > 0
                     ? (doneToday == 0 ? "今天已处理完" : "今天都完成了")
-                    : "安排点什么吧";
+                    : "今天还没有安排";
             if (heroTitle != null) {
                 heroTitle.setText(titleText);
                 int len = titleText.length();
@@ -642,11 +654,12 @@ public class MainActivity extends Activity {
                     ? "完成 " + doneToday
                             + (skippedToday > 0 ? " · 跳过 " + skippedToday : "")
                             + " · 共 " + totalToday + " 件"
-                    : "今日安排");
+                    : "接下来");
             if (big != null) {
                 rebindLive(-1, big, null, 0, null, null);
                 big.setText(totalToday > 0
-                        ? doneToday + " / " + totalToday : "0 件");
+                        ? doneToday + " / " + totalToday
+                        : upcoming.size() + " 件");
                 big.setTextSize(42f * fontScalePct / 100f);
             }
             if (heroWrap != null) heroWrap.setOnClickListener(
@@ -657,7 +670,7 @@ public class MainActivity extends Activity {
                     });
             nextItems = upcoming; nextFrom = 0;
             nextTotal = upcoming.size();
-            nextEmpty = totalToday > 0 ? "没有了" : "没有了，点右上角＋新建";
+            nextEmpty = "没有了";
         }
         // ---- next box slots in place ----
         int nextCount = nextItems.size() - nextFrom;
@@ -674,7 +687,7 @@ public class MainActivity extends Activity {
                 JSONObject nx = i < nextCount
                         ? nextItems.get(nextFrom + i) : null;
                 fillHeroNextSlot((LinearLayout) row, nx,
-                        i == 0 ? nextEmpty : "没有了", now, heroInk, heroSub);
+                        i == 0 ? nextEmpty : "", now, heroInk, heroSub);
             }
         }
         // ---- timeline in place ----
@@ -1829,8 +1842,42 @@ public class MainActivity extends Activity {
             heroWrap.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { showPlanActions(cur); }
             });
+        } else if (totalToday == 0 && upcoming.isEmpty()
+                && todayPending.isEmpty()) {
+            // v5.8 (user screenshot: ugly): truly no arrangement =
+            // one line + new button only. No giant "0 件", no empty
+            // next box with two "没有了" rows. Timeline below stays.
+            // Has/done states below keep the equal-height skeleton.
+            LinearLayout topRow = new LinearLayout(this);
+            topRow.setOrientation(LinearLayout.HORIZONTAL);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
+            Calendar todayCal = Store.cal(now);
+            TextView slot = tv((todayCal.get(Calendar.MONTH) + 1) + "月"
+                    + todayCal.get(Calendar.DAY_OF_MONTH) + "日 · "
+                    + Store.weekdayName(Store.dowMon1(todayCal)),
+                    12.5f, heroSub, false);
+            slot.setMaxLines(1);
+            slot.setTag("heroSlot");
+            topRow.addView(slot, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView newBtn = heroPill("＋ 新建");
+            newBtn.setTag("heroPill");
+            newBtn.setContentDescription("新建规划");
+            newBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showPlanEditor(null); }
+            });
+            topRow.addView(newBtn);
+            hero.addView(topRow, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+            hero.addView(heroTitleView("安排点什么吧", heroInk));
+            feedback(heroWrap);
+            heroWrap.setContentDescription("新建规划");
+            heroWrap.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showPlanEditor(null); }
+            });
         } else {
-            // Compact all-done / empty: same skeleton, no giant pill,
+            // All-done / upcoming-only: same skeleton as has-state
+            // (equal height, completion never jumps), no giant pill,
             // title full-width on one line (never wraps).
             LinearLayout topRow = new LinearLayout(this);
             topRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1852,7 +1899,7 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
             hero.addView(heroTitleView(totalToday > 0
                     ? (doneToday == 0 ? "今天已处理完" : "今天都完成了")
-                    : "安排点什么吧", heroInk));
+                    : "今天还没有安排", heroInk));
             LinearLayout midRow = new LinearLayout(this);
             midRow.setOrientation(LinearLayout.HORIZONTAL);
             midRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -1863,14 +1910,15 @@ public class MainActivity extends Activity {
                     ? "完成 " + doneToday
                     + (skippedToday > 0 ? " · 跳过 " + skippedToday : "")
                     + " · 共 " + totalToday + " 件"
-                    : "今日安排", 12.5f, heroSub, false);
+                    : "接下来", 12.5f, heroSub, false);
             summary.setTag("heroRemainLabel");
             summary.setPadding(0, 0, 0, 0);
             summary.setMaxLines(1);
             summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
             countCol.addView(summary);
             TextView bigTv = tv(totalToday > 0
-                    ? doneToday + " / " + totalToday : "0 件", 30, heroInk, true);
+                    ? doneToday + " / " + totalToday
+                    : upcoming.size() + " 件", 30, heroInk, true);
             bigTv.setTag("heroBig");
             bigTv.setTextSize(42f * fontScalePct / 100f);
             bigTv.setLetterSpacing(-0.02f);
@@ -1882,7 +1930,7 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             hero.addView(midRow, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, heroH(76)));
-            View nextBox = heroNextBox(upcoming, 0, upcoming.size(), now, heroInk, heroSub, totalToday > 0 ? "没有了" : "没有了，点右上角＋新建");
+            View nextBox = heroNextBox(upcoming, 0, upcoming.size(), now, heroInk, heroSub, "没有了");
             if (nextBox != null) hero.addView(nextBox);
             feedback(heroWrap);
             heroWrap.setContentDescription("新建规划");
@@ -2639,7 +2687,7 @@ public class MainActivity extends Activity {
             LinearLayout row = heroNextSlot(i, heroInk, heroSub);
             JSONObject nx = i < count ? items.get(from + i) : null;
             fillHeroNextSlot(row, nx,
-                    i == 0 ? emptyText : "没有了", now, heroInk, heroSub);
+                    i == 0 ? emptyText : "", now, heroInk, heroSub);
             box.addView(row, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, heroH(48)));
         }
@@ -9654,7 +9702,7 @@ applySans(meta, overdue);
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 5.7", new View.OnClickListener() {
+                "版本 5.8", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -9664,7 +9712,7 @@ applySans(meta, overdue);
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v5.7", new View.OnClickListener() {
+                "v5.8", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -9672,7 +9720,7 @@ applySans(meta, overdue);
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v5.7 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v5.8 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -10627,6 +10675,7 @@ applySans(meta, overdue);
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v5.8", "今天还没有安排时英雄卡变简洁：一句话加新建按钮，不再显示大大的 0 件和空的接下来框；有安排和全部完成时高度不变，完成不跳动。"},
                 {"v5.7", "勾选不再闪：点完成立刻原地变状态，英雄卡、接下来和清单只改文字颜色，不再整块刷新淡入。"},
                 {"v5.6", "英雄卡大数字秒数实时跳动：还没到显示还有几分几秒，过了显示已过几分几秒，不用刷新页面；今日时间轴的现在标记也跟着走。"},
                 {"v5.5", "英雄卡没做完和全部完成时一样高、一样的结构，只换文字和按钮，完成时页面不再跳动闪动；「接下来」没有下一件时直接写没有了。"},
