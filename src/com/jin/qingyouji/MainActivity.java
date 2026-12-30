@@ -533,33 +533,63 @@ public class MainActivity extends Activity {
         shell.addView(fabBtn, lp);
     }
 
+    /** v3.4: modern quick-create sheet — iOS share-sheet style 3-col grid,
+     *  small tinted icon tiles + caption, staggered entrance. Replaces the
+     *  old large-icon vertical list. */
     private void showCreateSheet() {
         final Dialog dialog = bottomSheet();
         LinearLayout sheet = sheetLayout(dialog);
-        TextView title = tv("新建", 18, INK, true);
-        title.setPadding(dp(4), dp(2), dp(4), dp(10));
+        TextView title = tv("新建", 20, INK, true);
+        title.setPadding(dp(2), 0, dp(2), dp(2));
         sheet.addView(title);
+        TextView sub = tv("选一个开始", 13, MUTED, false);
+        sub.setPadding(dp(2), 0, dp(2), dp(16));
+        sheet.addView(sub);
         Object[][] items = {
-                {"新建规划", R.drawable.ic_calendar_add, 0},
+                {"规划", R.drawable.ic_calendar_add, 0},
                 {"快捷提醒", R.drawable.ic_bell, 10},
                 {"记一笔账", R.drawable.ic_list, 13},
                 {"随手记", R.drawable.ic_edit, 15},
                 {"倒数日", R.drawable.ic_calendar, 14},
                 {"习惯打卡", R.drawable.ic_check, 11}};
-        for (final Object[] it : items) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dp(54));
-            row.setPadding(dp(8), dp(6), dp(8), dp(6));
-            row.addView(icon((Integer) it[1], TEAL_DEEP, 22),
-                    new LinearLayout.LayoutParams(dp(38), dp(38)));
-            row.addView(tv((String) it[0], 16, INK, false));
-            feedback(row);
-            row.setOnClickListener(new View.OnClickListener() {
+        LinearLayout gridRow = null;
+        for (int i = 0; i < items.length; i++) {
+            if (i % 3 == 0) {
+                gridRow = new LinearLayout(this);
+                gridRow.setOrientation(LinearLayout.HORIZONTAL);
+                sheet.addView(gridRow);
+            }
+            final Object[] it = items[i];
+            final int act = (Integer) it[2];
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setPadding(dp(4), dp(14), dp(4), dp(14));
+            cell.setMinimumHeight(dp(96));
+            cell.setBackground(ripple(rounded(SOFT2, dp(18), 0), accentAlpha(0x1A)));
+            int color = moduleIconColor(act == 0 ? 4 : act);
+            FrameLayout tile = new FrameLayout(this);
+            tile.setBackground(rounded((color & 0x00FFFFFF) | 0x24000000, dp(15), 0));
+            ImageView iv = icon((Integer) it[1],
+                    darkenForContrast(color, CARD, 3.1), 22);
+            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(22), dp(22));
+            ivLp.gravity = Gravity.CENTER;
+            tile.addView(iv, ivLp);
+            cell.addView(tile, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            TextView label = tv((String) it[0], 13, INK, false);
+            label.setGravity(Gravity.CENTER);
+            label.setMaxLines(1);
+            label.setPadding(0, dp(8), 0, 0);
+            cell.addView(label);
+            LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            cellLp.setMargins(i % 3 == 0 ? 0 : dp(10), 0, 0, dp(10));
+            cell.setLayoutParams(cellLp);
+            feedback(cell);
+            cell.setContentDescription("新建" + it[0]);
+            cell.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     dialog.dismiss();
-                    int act = (Integer) it[2];
                     if (act == 0) showPlanEditor(null);
                     else {
                         if (act == 11 || act == 14 || act == 13)
@@ -568,7 +598,13 @@ public class MainActivity extends Activity {
                     }
                 }
             });
-            sheet.addView(row);
+            gridRow.addView(cell);
+            // staggered entrance (Emil/GSAP: short, ease-out, capped)
+            cell.setAlpha(0f);
+            cell.setTranslationY(dp(10));
+            cell.animate().alpha(1f).translationY(0)
+                    .setStartDelay(dur(40 + i * 28))
+                    .setDuration(dur(240)).setInterpolator(appleEase()).start();
         }
         showSheet(dialog, sheet);
     }
@@ -1963,61 +1999,84 @@ public class MainActivity extends Activity {
             });
             content.addView(banner);
         }
-        LinearLayout row1 = new LinearLayout(this);
-        row1.setOrientation(LinearLayout.HORIZONTAL);
-        row1.addView(entryCard(R.drawable.ic_moon, "健康", healthSub(root, now), 5));
-        row1.addView(entryCard(R.drawable.ic_activity, "健身", gymSub(root, now), 6));
-        content.addView(row1);
-        LinearLayout row2 = new LinearLayout(this);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
-        row2.addView(entryCard(R.drawable.ic_list, "学习", studySub(root, now), 7));
+        // v3.4: compact inset grouped list (iOS Settings style) instead of
+        // six large empty two-column cards. One card, hairline separators,
+        // 30dp icon tile + title + live summary + chevron per row.
         JSONObject diary = Store.diaryForDay(root, now);
-        row2.addView(entryCard(R.drawable.ic_edit, "每日复盘",
-                diary == null ? "今天还没写" : diary.optString("mood") + " 已记录", 8));
-        content.addView(row2);
-        LinearLayout row3 = new LinearLayout(this);
-        row3.setOrientation(LinearLayout.HORIZONTAL);
         JSONObject activeT2 = Store.activeTimer(root);
-        row3.addView(entryCard(R.drawable.ic_timer, "行为计时",
-                activeT2 == null ? "正计时 / 倒计时，统计投入时长"
-                        : "计时中 · " + activeT2.optString("title"), 9));
         int timerCount = Store.sortedTimers(root).size();
-        row3.addView(entryCard(R.drawable.ic_bell, "快捷提醒",
-                timerCount == 0 ? "喝水 / 活动 / 护眼一键开始"
-                        : timerCount + " 个进行中", 10));
-        content.addView(row3);
+        Object[][] entries = {
+                {R.drawable.ic_moon, "健康", healthSub(root, now), 5},
+                {R.drawable.ic_activity, "健身", gymSub(root, now), 6},
+                {R.drawable.ic_list, "学习", studySub(root, now), 7},
+                {R.drawable.ic_edit, "每日复盘",
+                        diary == null ? "今天还没写" : diary.optString("mood") + " 已记录", 8},
+                {R.drawable.ic_timer, "行为计时",
+                        activeT2 == null ? "统计投入时长"
+                                : "计时中 · " + activeT2.optString("title"), 9},
+                {R.drawable.ic_bell, "快捷提醒",
+                        timerCount == 0 ? "喝水 / 活动 / 护眼"
+                                : timerCount + " 个进行中", 10}};
+        LinearLayout group = new LinearLayout(this);
+        group.setOrientation(LinearLayout.VERTICAL);
+        group.setBackground(rounded(CARD, dp(16), LINE));
+        group.setPadding(0, dp(4), 0, dp(4));
+        LinearLayout.LayoutParams groupLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        groupLp.setMargins(0, 0, 0, dp(12));
+        group.setLayoutParams(groupLp);
+        for (int i = 0; i < entries.length; i++) {
+            if (i > 0) {
+                View sep = new View(this);
+                sep.setBackgroundColor(LINE);
+                LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1) / 2));
+                sepLp.setMargins(dp(57), 0, 0, 0);
+                group.addView(sep, sepLp);
+            }
+            group.addView(overviewRow((Integer) entries[i][0],
+                    (String) entries[i][1], (String) entries[i][2],
+                    (Integer) entries[i][3]));
+        }
+        content.addView(group);
     }
 
-    private View entryCard(int iconRes, String title, String sub, final int tab) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(16), dp(15), dp(16), dp(15));
-        card.setBackground(ripple(rounded(CARD, dp(16), LINE), accentAlpha(0x1A)));
-        card.setElevation(0);
-        FrameLayout iconWrap = new FrameLayout(this);
-        iconWrap.setBackground(rounded(SOFT, dp(18), 0));
-        ImageView iv = icon(iconRes, TEAL, 20);
-        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(20), dp(20));
+    private View overviewRow(int iconRes, String title, String sub, final int tab) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(54));
+        row.setPadding(dp(14), dp(8), dp(14), dp(8));
+        row.setBackground(ripple(rounded(0, dp(12), 0), accentAlpha(0x14)));
+        FrameLayout tile = new FrameLayout(this);
+        tile.setBackground(rounded(darkenForContrast(
+                moduleIconColor(tab), Color.WHITE, 3.1), dp(8), 0));
+        ImageView iv = icon(iconRes, Color.WHITE, 16);
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(16), dp(16));
         ivLp.gravity = Gravity.CENTER;
-        iconWrap.addView(iv, ivLp);
-        card.addView(iconWrap, new LinearLayout.LayoutParams(dp(38), dp(38)));
-        TextView t = tv(title, 15.5f, INK, true);
-        t.setPadding(0, dp(9), 0, 0);
-        card.addView(t);
-        TextView s = tv(sub, 12, MUTED, false);
-        s.setPadding(0, dp(2), 0, 0);
-        s.setMaxLines(1);
-        s.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        card.addView(s);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(dp(4), 0, dp(4), dp(10));
-        card.setLayoutParams(lp);
-        feedback(card);
-        card.setOnClickListener(new View.OnClickListener() {
+        tile.addView(iv, ivLp);
+        row.addView(tile, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        TextView t = tv(title, 16, INK, false);
+        t.setPadding(dp(13), 0, dp(8), 0);
+        t.setMaxLines(1);
+        row.addView(t);
+        TextView sm = tv(sub, 13, MUTED, false);
+        sm.setGravity(Gravity.END);
+        sm.setMaxLines(1);
+        sm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        row.addView(sm, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView chev = icon(R.drawable.ic_chevron, FAINT, 15);
+        LinearLayout.LayoutParams chevLp = new LinearLayout.LayoutParams(dp(15), dp(15));
+        chevLp.setMargins(dp(6), 0, 0, 0);
+        row.addView(chev, chevLp);
+        feedback(row);
+        row.setContentDescription(title + "，" + sub);
+        row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { switchTab(tab); }
         });
-        return card;
+        return row;
     }
 
     private String fmtSleep(JSONObject h) {
@@ -2177,7 +2236,7 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(10), dp(14), dp(10));
-        row.setMinimumHeight(dp(62));
+        row.setMinimumHeight(dp(58));
         row.setBackground(ripple(rounded(CARD, dp(14), LINE), accentAlpha(0x1A)));
         FrameLayout iconWrap = new FrameLayout(this);
         iconWrap.setBackground(rounded(darkenForContrast(
@@ -2212,7 +2271,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dp(10));
+        lp.setMargins(0, 0, 0, dp(8));
         row.setLayoutParams(lp);
         feedback(row);
         row.setOnClickListener(new View.OnClickListener() {
@@ -6517,10 +6576,10 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
-        card.setPadding(dp(6), dp(16), dp(6), dp(14));
+        card.setPadding(dp(6), dp(12), dp(6), dp(10));
         card.setBackground(rounded(CARD, dp(16), LINE));
         card.setElevation(0);
-        TextView v = tv(value, 21, TEAL_DEEP, true);
+        TextView v = tv(value, 20, TEAL_DEEP, true);
         v.setGravity(Gravity.CENTER);
         v.setPadding(0, 0, 0, 0);
         card.addView(v);
@@ -7024,7 +7083,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 3.3", new View.OnClickListener() {
+                "版本 3.4", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -7034,7 +7093,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v3.3", new View.OnClickListener() {
+                "v3.4", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -7042,7 +7101,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v3.3 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v3.4 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -7956,6 +8015,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v3.4", "今日页去掉两列大空卡概览，改紧凑分组列表（一行一个：小图标+名称+实时摘要）；点＋号的新建面板改现代宫格（小图标块+名称，错峰入场）；全站同类旧布局收紧：统计卡、空状态、聚合行、面板选项行统一小图标块样式。"},
                 {"v3.3", "布局彻底重做：砍掉侧边抽屉、四分区切换底栏、浮动药丸栏与中间大圆；改为固定底部五 Tab（今日/规划/专注/记录/全部，等宽贴底、永不变样）+ 右下角新建按钮（弹菜单选新建规划/快捷提醒/记账/随手记/倒数日/习惯）；「全部」页分组宫格+搜索承接所有功能，诗词/哲思/典故/古文/金句各自独立入口；规划页内分段切换规划/日历/提醒/倒数日；专注、记录为带实时摘要的聚合页；今日页去掉顶部模块页签，右上加设置齿轮。功能与数据全部保留。"},
                 {"v3.2", "设计审计修复：浅色次级文字、主题色按钮与状态标签对比度提升到无障碍标准（深色主按钮改亮色配深字）；小按钮触控区统一至少 48dp；动画统一曲线、退出更快，并跟随系统「移除动画」设置；开关/底栏/选项补读屏状态；数字改等宽不跳动。"},
                 {"v3.1", "今日英雄卡按参考卡重做：紧凑高度，顶部小字（下一件/进行中+时间）+右上白色小药丸（完成/新建），大标题一行不折行（字号随长度自适应），剩余时间大数字倒计时+右侧接下来两件事，底部时间轴改任务块（完成打勾/跳过灰/逾期红/下一件白块描边，块上标首字）+已过段斜纹+接下来事项标签+9/12/15/18/21刻度；浅青渐变加细线波纹纹理有层次；进行中/下一件/已完成/无安排四状态同一紧凑骨架。"},
@@ -11026,12 +11086,19 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(6), dp(14), dp(6), dp(14));
-        row.setBackground(ripple(rounded(SOFT2, dp(16), 0), accentAlpha(0x14)));
-        ImageView iv = icon(iconRes, color == RED ? RED : TEAL, 21);
-        row.addView(iv, new LinearLayout.LayoutParams(dp(21), dp(21)));
+        row.setMinimumHeight(dp(52));
+        row.setPadding(dp(12), dp(8), dp(12), dp(8));
+        row.setBackground(ripple(rounded(SOFT2, dp(14), 0), accentAlpha(0x14)));
+        int tileColor = color == RED ? RED : TEAL;
+        FrameLayout tile = new FrameLayout(this);
+        tile.setBackground(rounded((tileColor & 0x00FFFFFF) | 0x24000000, dp(9), 0));
+        ImageView iv = icon(iconRes, darkenForContrast(tileColor, CARD, 3.1), 17);
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(17), dp(17));
+        ivLp.gravity = Gravity.CENTER;
+        tile.addView(iv, ivLp);
+        row.addView(tile, new LinearLayout.LayoutParams(dp(32), dp(32)));
         TextView t = tv(label, 15.5f, color, false);
-        t.setPadding(dp(14), 0, 0, 0);
+        t.setPadding(dp(12), 0, 0, 0);
         row.addView(t);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -11169,14 +11236,14 @@ public class MainActivity extends Activity {
     private View emptyCard(int iconRes, String title, String sub) {
         LinearLayout card = cardLayout();
         card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setPadding(dp(20), dp(28), dp(20), dp(26));
+        card.setPadding(dp(20), dp(20), dp(20), dp(18));
         FrameLayout iconWrap = new FrameLayout(this);
-        iconWrap.setBackground(rounded(SOFT, dp(28), 0));
-        ImageView iv = icon(iconRes, TEAL, 26);
-        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(26), dp(26));
+        iconWrap.setBackground(rounded(SOFT, dp(22), 0));
+        ImageView iv = icon(iconRes, TEAL, 21);
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(21), dp(21));
         ivLp.gravity = Gravity.CENTER;
         iconWrap.addView(iv, ivLp);
-        LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+        LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(dp(44), dp(44));
         wrapLp.gravity = Gravity.CENTER_HORIZONTAL;
         card.addView(iconWrap, wrapLp);
         TextView t = tv(title, 16, INK, true);
