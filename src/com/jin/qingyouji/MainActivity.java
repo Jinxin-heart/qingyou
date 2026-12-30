@@ -936,20 +936,30 @@ public class MainActivity extends Activity {
                 LinearLayout nextCol = new LinearLayout(this);
                 nextCol.setOrientation(LinearLayout.VERTICAL);
                 for (int i = 1; i < Math.min(3, focus.size()); i++) {
-                    JSONObject nx = focus.get(i);
+                    final JSONObject nx = focus.get(i);
+                    LinearLayout nxRow = new LinearLayout(this);
+                    nxRow.setOrientation(LinearLayout.VERTICAL);
+                    nxRow.setMinimumHeight(dp(48));
+                    nxRow.setGravity(Gravity.CENTER_VERTICAL);
+                    feedback(nxRow);
+                    nxRow.setContentDescription(nx.optString("title") + "，查看规划详情");
+                    nxRow.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) { showPlanActions(nx); }
+                    });
                     String nxDay = Store.sameDay(nx.optLong("due"), now) ? ""
                             : Store.sameDay(nx.optLong("due"), now + 24L * 3600 * 1000)
                             ? "明天 " : Store.fmtDate(nx.optLong("due")) + " ";
                     TextView nxTime = tv(nxDay + Store.fmtTime(nx.optLong("due")),
                             13, heroInk, true);
-                    nxTime.setPadding(0, i == 1 ? 0 : dp(6), 0, 0);
+                    nxTime.setPadding(0, 0, 0, 0);
                     nxTime.setMaxLines(1);
-                    nextCol.addView(nxTime);
+                    nxRow.addView(nxTime);
                     TextView nxTitle = tv(nx.optString("title"), 12.5f, heroSub, false);
                     nxTitle.setPadding(0, 0, 0, 0);
                     nxTitle.setMaxLines(1);
                     nxTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                    nextCol.addView(nxTitle);
+                    nxRow.addView(nxTitle);
+                    nextCol.addView(nxRow);
                 }
                 LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(
                         dp(112), ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1011,20 +1021,30 @@ public class MainActivity extends Activity {
                 LinearLayout nextCol = new LinearLayout(this);
                 nextCol.setOrientation(LinearLayout.VERTICAL);
                 for (int i = 0; i < Math.min(2, upcoming.size()); i++) {
-                    JSONObject nx = upcoming.get(i);
+                    final JSONObject nx = upcoming.get(i);
+                    LinearLayout nxRow = new LinearLayout(this);
+                    nxRow.setOrientation(LinearLayout.VERTICAL);
+                    nxRow.setMinimumHeight(dp(48));
+                    nxRow.setGravity(Gravity.CENTER_VERTICAL);
+                    feedback(nxRow);
+                    nxRow.setContentDescription(nx.optString("title") + "，查看规划详情");
+                    nxRow.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) { showPlanActions(nx); }
+                    });
                     String nxDay = Store.sameDay(nx.optLong("due"),
                             now + 24L * 3600 * 1000)
                             ? "明天 " : Store.fmtDate(nx.optLong("due")) + " ";
                     TextView nxTime = tv(nxDay + Store.fmtTime(nx.optLong("due")),
                             13, heroInk, true);
-                    nxTime.setPadding(0, i == 0 ? 0 : dp(6), 0, 0);
+                    nxTime.setPadding(0, 0, 0, 0);
                     nxTime.setMaxLines(1);
-                    nextCol.addView(nxTime);
+                    nxRow.addView(nxTime);
                     TextView nxTitle = tv(nx.optString("title"), 12.5f, heroSub, false);
                     nxTitle.setPadding(0, 0, 0, 0);
                     nxTitle.setMaxLines(1);
                     nxTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                    nextCol.addView(nxTitle);
+                    nxRow.addView(nxTitle);
+                    nextCol.addView(nxRow);
                 }
                 LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(
                         dp(112), ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1032,6 +1052,11 @@ public class MainActivity extends Activity {
                 midRow.addView(nextCol, nextLp);
             }
             hero.addView(midRow);
+            feedback(heroWrap);
+            heroWrap.setContentDescription("新建规划");
+            heroWrap.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showPlanEditor(null); }
+            });
         }
         List<JSONObject> heroDayEntries =
                 Store.scheduleEntriesOnDay(root, startToday);
@@ -1198,6 +1223,15 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams circleLp = new FrameLayout.LayoutParams(dp(28), dp(28));
         circleLp.gravity = Gravity.CENTER;
         circleHit.addView(circle, circleLp);
+        final JSONObject hist0 = e.optJSONObject("history");
+        circleHit.setBackground(ripple(rounded(0, dp(24), 0), accentAlpha(0x1A)));
+        feedback(circleHit);
+        circleHit.setContentDescription("修改状态 " + e.optString("title"));
+        circleHit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (hist0 != null) showHistoryStatusSheet(hist0);
+            }
+        });
         row.addView(circleHit, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
@@ -1223,16 +1257,28 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView chip = chipView(skipped ? "已跳过 ▾" : "已完成 ▾",
                 skipped ? CARD : GREEN_SOFT, skipped ? MUTED : GREEN_TEXT);
+        chip.setMinHeight(dp(48));
+        chip.setGravity(Gravity.CENTER);
+        feedback(chip);
+        chip.setContentDescription("修改状态 " + e.optString("title"));
+        chip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (hist0 != null) showHistoryStatusSheet(hist0);
+            }
+        });
         row.addView(chip);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, 0, dp(8));
         row.setLayoutParams(lp);
         feedback(row);
-        final JSONObject hist = e.optJSONObject("history");
+        row.setContentDescription(e.optString("title") + "，查看规划详情");
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (hist != null) showHistoryStatusSheet(hist);
+                JSONObject plan = hist0 == null ? null : Store.findPlan(
+                        Store.load(MainActivity.this), hist0.optString("planId"));
+                if (plan != null) showPlanActions(plan);
+                else if (hist0 != null) showHistoryStatusSheet(hist0);
             }
         });
         return row;
@@ -1758,6 +1804,8 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams circleLp = new FrameLayout.LayoutParams(dp(28), dp(28));
         circleLp.gravity = Gravity.CENTER;
         circleHit.addView(circle, circleLp);
+        circleHit.setBackground(ripple(rounded(0, dp(24), 0), accentAlpha(0x1A)));
+        feedback(circleHit);
         circleHit.setContentDescription("完成 " + p.optString("title"));
         circleHit.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { circle.performClick(); }
@@ -1976,6 +2024,11 @@ public class MainActivity extends Activity {
         weekTitle.setPadding(0, dp(14), 0, dp(4));
         card.addView(weekTitle);
         card.addView(barChart(week, labels));
+        feedback(card);
+        card.setContentDescription("健康记录");
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { switchTab(5); }
+        });
         content.addView(card);
 
         JSONObject activeT = Store.activeTimer(root);
@@ -2632,6 +2685,15 @@ public class MainActivity extends Activity {
                                             + 18L * 3600 * 1000);
                         }
                     })));
+            feedback(hint);
+            hint.setContentDescription("明天提醒我训练");
+            hint.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    createPlanQuick(root, "健身训练", "健康",
+                            Store.startOfDay(now) + 24L * 3600 * 1000
+                                    + 18L * 3600 * 1000);
+                }
+            });
             content.addView(hint);
         }
 
@@ -2713,6 +2775,11 @@ public class MainActivity extends Activity {
                                     deleteWithUndo(root, Store.workouts(root), rec, null);
                                 }
                             })));
+            feedback(rowCard);
+            rowCard.setContentDescription(rec.optString("title") + "，编辑训练");
+            rowCard.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { editWorkoutId = rec.optString("id"); render(); if (pageScroll != null) pageScroll.smoothScrollTo(0, 0); }
+            });
             content.addView(rowCard);
         }
     }
@@ -2854,6 +2921,11 @@ public class MainActivity extends Activity {
                                     deleteWithUndo(root, Store.courses(root), c, null);
                                 }
                             })));
+            feedback(card);
+            card.setContentDescription(c.optString("title") + "，编辑课程");
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { editCourseId = c.optString("id"); render(); }
+            });
             content.addView(card);
         }
 
@@ -2974,6 +3046,17 @@ public class MainActivity extends Activity {
                 s.setPadding(0, dp(4), 0, 0);
                 rowCard.addView(s);
             }
+            final JSONObject diaryRec = rec;
+            feedback(rowCard);
+            rowCard.setContentDescription("查看复盘详情");
+            rowCard.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    showTextDetail(Store.fmtDate(diaryRec.optLong("date")) + " · "
+                            + diaryRec.optString("mood"),
+                            diaryRec.optString("text").isEmpty()
+                                    ? "这一天只记了心情" : diaryRec.optString("text"));
+                }
+            });
             content.addView(rowCard);
         }
         if (!any) content.addView(emptyCard(R.drawable.ic_edit,
@@ -3278,6 +3361,11 @@ public class MainActivity extends Activity {
                                     deleteWithUndo(root, Store.timings(root), rec, null);
                                 }
                             })));
+            feedback(rowCard);
+            rowCard.setContentDescription(rec.optString("title") + "，修改行为名称");
+            rowCard.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showTimingRename(root, rec); }
+            });
             content.addView(rowCard);
         }
     }
@@ -3541,13 +3629,24 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(dp(28), dp(28));
             cLp.gravity = Gravity.CENTER;
             circleHit.addView(circle, cLp);
-            row.addView(circleHit, new LinearLayout.LayoutParams(dp(48), dp(48)));
-            feedback(row);
-            row.setOnClickListener(new View.OnClickListener() {
+            // v3.5 click norm: circle = independent 48dp check target,
+            // rest of row opens the habit page (detail), never both.
+            circleHit.setBackground(ripple(rounded(0, dp(24), 0), accentAlpha(0x1A)));
+            feedback(circleHit);
+            circleHit.setContentDescription((checked ? "取消打卡 " : "打卡 ")
+                    + h.optString("title"));
+            circleHit.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     Store.toggleHabitCheck(h, now);
                     saveAndRender(root);
                 }
+            });
+            row.addView(circleHit, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            row.setBackground(ripple(rounded(0, dp(12), 0), accentAlpha(0x0E)));
+            feedback(row);
+            row.setContentDescription(h.optString("title") + "，查看习惯详情");
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { switchTab(11); }
             });
             TextView t = tv(h.optString("title"), 15.5f, INK, true);
             t.setPadding(dp(12), 0, 0, 0);
@@ -3557,6 +3656,11 @@ public class MainActivity extends Activity {
                     12.5f, TEAL_DEEP, true);
             s.setPadding(0, 0, 0, 0);
             row.addView(s);
+            ImageView chev = icon(R.drawable.ic_chevron, FAINT, 15);
+            LinearLayout.LayoutParams chevLp =
+                    new LinearLayout.LayoutParams(dp(15), dp(15));
+            chevLp.setMargins(dp(6), 0, 0, 0);
+            row.addView(chev, chevLp);
             card.addView(row);
         }
         content.addView(card);
@@ -3633,6 +3737,7 @@ public class MainActivity extends Activity {
             TextView checkBtn = tv(checked ? "✓ 已打卡" : "打卡", 14.5f,
                     checked ? TEAL_DEEP : ON_ACCENT, true);
             checkBtn.setGravity(Gravity.CENTER);
+            checkBtn.setMinHeight(dp(48));
             checkBtn.setPadding(dp(18), dp(11), dp(18), dp(11));
             checkBtn.setBackground(ripple(checked ? rounded(SOFT, dp(22), 0)
                     : rounded(ACCENT_FILL, dp(16), 0), 0x33FFFFFF));
@@ -3676,6 +3781,11 @@ public class MainActivity extends Activity {
                                     deleteWithUndo(root, Store.habits(root), h, null);
                                 }
                             })));
+            feedback(card);
+            card.setContentDescription(h.optString("title") + "，编辑习惯");
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { editHabitId = h.optString("id"); render(); }
+            });
             content.addView(card);
         }
         final JSONObject editingHabit = editHabitId == null ? null
@@ -4173,6 +4283,11 @@ public class MainActivity extends Activity {
                                     deleteWithUndo(root, Store.expenses(root), rec, null);
                                 }
                             })));
+            feedback(rowCard);
+            rowCard.setContentDescription("编辑这笔账");
+            rowCard.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { editExpenseId = rec.optString("id"); expenseIncomeMode = "income".equals(rec.optString("kind")); expenseCategory = rec.optString("category", "其他"); render(); if (pageScroll != null) pageScroll.smoothScrollTo(0, 0); }
+            });
             content.addView(rowCard);
         }
     }
@@ -4253,6 +4368,11 @@ public class MainActivity extends Activity {
                                     deleteWithUndo(root, Store.countdowns(root), o, null);
                                 }
                             })));
+            feedback(card);
+            card.setContentDescription(o.optString("title") + "，编辑倒数日");
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { editCountdownId = o.optString("id"); countdownDraftDate = o.optLong("date"); render(); }
+            });
             content.addView(card);
         }
         if (countdownDraftDate == 0) {
@@ -4269,6 +4389,8 @@ public class MainActivity extends Activity {
         final TextView dateField = tv(Store.fmtDate(countdownDraftDate),
                 15.5f, TEAL_DEEP, true);
         dateField.setPadding(dp(14), dp(13), dp(14), dp(13));
+        dateField.setMinHeight(dp(48));
+        dateField.setGravity(Gravity.CENTER_VERTICAL);
         dateField.setBackground(ripple(rounded(SOFT2, dp(14), 0), accentAlpha(0x1A)));
         feedback(dateField);
         dateField.setOnClickListener(new View.OnClickListener() {
@@ -4433,6 +4555,11 @@ public class MainActivity extends Activity {
                                     deleteWithUndo(root, Store.notes(root), o, null);
                                 }
                             })));
+            feedback(card);
+            card.setContentDescription("查看想法详情");
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showTextDetail(Store.fmtDateTime(o.optLong("at")) + (o.optBoolean("done") ? " · 已处理" : ""), o.optString("text")); }
+            });
             content.addView(card);
         }
         if (shown == 0) {
@@ -5294,6 +5421,16 @@ public class MainActivity extends Activity {
         searchInput.setPadding(dp(10), dp(10), 0, dp(10));
         searchBox.addView(searchInput, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        searchBox.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                searchInput.requestFocus();
+                android.view.inputmethod.InputMethodManager imm =
+                        (android.view.inputmethod.InputMethodManager)
+                                getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(searchInput,
+                        android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
         content.addView(searchBox);
 
         // category filter + sort toggle
@@ -5508,6 +5645,9 @@ public class MainActivity extends Activity {
         android.widget.HorizontalScrollView metaScroll =
                 new android.widget.HorizontalScrollView(this);
         metaScroll.setHorizontalScrollBarEnabled(false);
+        metaScroll.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showPlanActions(p); }
+        });
         metaScroll.addView(meta);
         main.addView(metaScroll);
 
@@ -5551,7 +5691,16 @@ public class MainActivity extends Activity {
                     ckLp.gravity = Gravity.CENTER;
                     circle.addView(ck, ckLp);
                 }
-                row.addView(circle, new LinearLayout.LayoutParams(dp(22), dp(22)));
+                FrameLayout subHit = new FrameLayout(this);
+                FrameLayout.LayoutParams subLp =
+                        new FrameLayout.LayoutParams(dp(22), dp(22));
+                subLp.gravity = Gravity.CENTER;
+                subHit.addView(circle, subLp);
+                subHit.setBackground(ripple(rounded(0, dp(24), 0), accentAlpha(0x1A)));
+                feedback(subHit);
+                subHit.setContentDescription((done ? "取消完成子任务 " : "完成子任务 ")
+                        + s.optString("text"));
+                row.addView(subHit, new LinearLayout.LayoutParams(dp(48), dp(48)));
                 TextView st = tv(s.optString("text"), 14, done ? FAINT : INK, false);
                 st.setPadding(dp(10), 0, 0, 0);
                 if (done) st.setPaintFlags(st.getPaintFlags()
@@ -5559,7 +5708,11 @@ public class MainActivity extends Activity {
                 row.addView(st);
                 row.setBackground(ripple(rounded(0x00000000, dp(12), 0), accentAlpha(0x14)));
                 feedback(row);
+                row.setContentDescription(s.optString("text") + "，查看规划详情");
                 row.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { showPlanActions(p); }
+                });
+                subHit.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         JSONObject r = Store.load(MainActivity.this);
                         JSONObject plan = Store.findPlan(r, p.optString("id"));
@@ -5636,7 +5789,29 @@ public class MainActivity extends Activity {
                     }));
         }
         card.addView(actions);
+        // body/padding opens detail; buttons, subtask circles, more keep
+        // their own targets (children consume first).
+        feedback(card);
+        card.setContentDescription(p.optString("title") + "，查看规划详情");
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showPlanActions(p); }
+        });
         return card;
+    }
+
+    /** Read-only detail sheet: card body tap lands here, action buttons
+     *  on the card keep their own targets. */
+    private void showTextDetail(String title, String body) {
+        final Dialog dialog = bottomSheet();
+        LinearLayout sheet = sheetLayout(dialog);
+        TextView t = tv(title, 17, INK, true);
+        t.setPadding(dp(4), dp(2), dp(4), dp(8));
+        sheet.addView(t);
+        TextView b = tv(body, 15.5f, INK, false);
+        b.setLineSpacing(dp(5), 1f);
+        b.setPadding(dp(4), 0, dp(4), dp(8));
+        sheet.addView(b);
+        showSheet(dialog, sheet);
     }
 
     private void showPlanActions(final JSONObject p) {
@@ -5798,6 +5973,11 @@ public class MainActivity extends Activity {
             }
         }));
         card.addView(actions);
+        feedback(card);
+        card.setContentDescription(t.optString("title") + "，修改状态");
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showTimerStatusSheet(t); }
+        });
         return card;
     }
 
@@ -6077,6 +6257,7 @@ public class MainActivity extends Activity {
         monthTitleWrap.setOrientation(LinearLayout.HORIZONTAL);
         monthTitleWrap.setGravity(Gravity.CENTER);
         monthTitleWrap.setPadding(dp(10), dp(8), dp(10), dp(8));
+        monthTitleWrap.setMinimumHeight(dp(48));
         monthTitleWrap.setBackground(ripple(rounded(SOFT2, dp(16), 0), accentAlpha(0x14)));
         TextView monthTitle = tv(displayedMonth.get(Calendar.YEAR) + "年"
                 + (displayedMonth.get(Calendar.MONTH) + 1) + "月", 19, INK, true);
@@ -6341,10 +6522,11 @@ public class MainActivity extends Activity {
                         ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 TextView stChip = chipView(overdue ? "已逾期 ▾" : "待处理 ▾",
                         overdue ? RED_SOFT : SOFT, overdue ? RED_TEXT : TEAL_DEEP);
-                row.addView(stChip);
-                card.addView(row);
-                feedback(card);
-                card.setOnClickListener(new View.OnClickListener() {
+                stChip.setMinHeight(dp(48));
+                stChip.setGravity(Gravity.CENTER);
+                feedback(stChip);
+                stChip.setContentDescription("修改状态 " + plan.optString("title"));
+                stChip.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         if (occAt == plan.optLong("due")) {
                             showPlanStatusSheet(plan);
@@ -6352,6 +6534,13 @@ public class MainActivity extends Activity {
                             toast("这是之后的一次安排，到了那天可以改状态");
                         }
                     }
+                });
+                row.addView(stChip);
+                card.addView(row);
+                feedback(card);
+                card.setContentDescription(plan.optString("title") + "，查看规划详情");
+                card.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { showPlanActions(plan); }
                 });
                 content.addView(card);
             }
@@ -6563,11 +6752,26 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView statusChip = chipView(skipped ? "已跳过 ▾" : "已完成 ▾",
                 skipped ? SOFT2 : GREEN_SOFT, skipped ? MUTED : GREEN_TEXT);
+        statusChip.setMinHeight(dp(48));
+        statusChip.setGravity(Gravity.CENTER);
+        feedback(statusChip);
+        statusChip.setContentDescription("修改状态 " + h.optString("title"));
+        statusChip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showHistoryStatusSheet(h); }
+        });
         row.addView(statusChip);
         card.addView(row);
         feedback(card);
+        card.setContentDescription(h.optString("title") + "，查看详情");
         card.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showHistoryStatusSheet(h); }
+            @Override public void onClick(View v) {
+                JSONObject plan = Store.findPlan(
+                        Store.load(MainActivity.this), h.optString("planId"));
+                if (plan != null) showPlanActions(plan);
+                else showTextDetail(h.optString("title"),
+                        h.optString("category", "其他") + " · 计划 "
+                                + Store.fmtDateTime(h.optLong("due")));
+            }
         });
         return card;
     }
@@ -6694,7 +6898,7 @@ public class MainActivity extends Activity {
             devBtns.setOrientation(LinearLayout.HORIZONTAL);
             TextView b1 = tv("打开参数中心 ›", 14.5f, TEAL_DEEP, true);
             b1.setGravity(Gravity.CENTER);
-            b1.setPadding(0, dp(11), 0, dp(11));
+            b1.setPadding(0, dp(11), 0, dp(11)); b1.setMinHeight(dp(48)); b1.setGravity(Gravity.CENTER);
             b1.setBackground(ripple(rounded(Color.WHITE, dp(20), 0), accentAlpha(0x22)));
             feedback(b1);
             b1.setOnClickListener(new View.OnClickListener() {
@@ -6706,7 +6910,7 @@ public class MainActivity extends Activity {
             devBtns.addView(devGap, new LinearLayout.LayoutParams(dp(10), 1));
             TextView b2 = tv("开发者工具 ›", 14.5f, ON_ACCENT, true);
             b2.setGravity(Gravity.CENTER);
-            b2.setPadding(0, dp(11), 0, dp(11));
+            b2.setPadding(0, dp(11), 0, dp(11)); b2.setMinHeight(dp(48)); b2.setGravity(Gravity.CENTER);
             b2.setBackground(ripple(rounded(0x33FFFFFF, dp(20), 0), 0x33FFFFFF));
             feedback(b2);
             b2.setOnClickListener(new View.OnClickListener() {
@@ -7083,7 +7287,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 3.4", new View.OnClickListener() {
+                "版本 3.5", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -7093,7 +7297,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v3.4", new View.OnClickListener() {
+                "v3.5", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -7101,7 +7305,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v3.4 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v3.5 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -7748,6 +7952,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(52));
         row.setPadding(dp(2), dp(11), dp(2), dp(11));
         FrameLayout iconWrap = new FrameLayout(this);
         int tile = darkenForContrast(iconColor, Color.WHITE, 3.1);
@@ -8015,6 +8220,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v3.5", "点击规范全站统一：主体点进详情、勾选/按钮独立热区。今日习惯点圆圈打卡、点其他地方进习惯页；今日安排已完成行点圆圈/状态改状态、点主体看规划；规划卡子任务圆圈勾选、主体看详情；健身/学习/记账/倒数日/习惯/计时记录卡点主体直接编辑，复盘/随手记点主体看详情，按钮各管各的互不干扰。"},
                 {"v3.4", "今日页去掉两列大空卡概览，改紧凑分组列表（一行一个：小图标+名称+实时摘要）；点＋号的新建面板改现代宫格（小图标块+名称，错峰入场）；全站同类旧布局收紧：统计卡、空状态、聚合行、面板选项行统一小图标块样式。"},
                 {"v3.3", "布局彻底重做：砍掉侧边抽屉、四分区切换底栏、浮动药丸栏与中间大圆；改为固定底部五 Tab（今日/规划/专注/记录/全部，等宽贴底、永不变样）+ 右下角新建按钮（弹菜单选新建规划/快捷提醒/记账/随手记/倒数日/习惯）；「全部」页分组宫格+搜索承接所有功能，诗词/哲思/典故/古文/金句各自独立入口；规划页内分段切换规划/日历/提醒/倒数日；专注、记录为带实时摘要的聚合页；今日页去掉顶部模块页签，右上加设置齿轮。功能与数据全部保留。"},
                 {"v3.2", "设计审计修复：浅色次级文字、主题色按钮与状态标签对比度提升到无障碍标准（深色主按钮改亮色配深字）；小按钮触控区统一至少 48dp；动画统一曲线、退出更快，并跟随系统「移除动画」设置；开关/底栏/选项补读屏状态；数字改等宽不跳动。"},
