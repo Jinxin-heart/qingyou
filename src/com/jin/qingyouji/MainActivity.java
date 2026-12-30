@@ -160,27 +160,19 @@ public class MainActivity extends Activity {
     private Runnable pendingAutoPush;
     private int lastRenderedTab = -1;
     private boolean firstRender = true;
-    private TextView headerDate;
+    private FrameLayout fabBtn;
+    private String moduleQuery = "";
+    private final java.util.ArrayList<Integer> navStack = new java.util.ArrayList<>();
+    private boolean navPop = false;
+    private boolean pendingScrollBottom = false;
     private final LinearLayout[] tabViews = new LinearLayout[32];
     private final ImageView[] tabIcons = new ImageView[32];
     private final TextView[] tabLabels = new TextView[32];
     private final FrameLayout[] tabPills = new FrameLayout[32];
-    private View drawerScrim;
-    private LinearLayout drawerPanel;
-    private ScrollView drawerScroll;
-    private boolean drawerOpen = false;
     private int previousTab = 0;
     private float touchDownX, touchDownY;
     private boolean edgeSwipeTracking = false;
-    private LinearLayout centerWrap;
-    private FrameLayout centerCircle;
-    private ImageView centerIcon;
-    private TextView centerLabel;
     private int currentTab = 0;
-    private int partition = 0; // 0规划 1记录 2文学 3设置
-    private int drawerFilter = -1; // -1全部, else partition index (v3.0)
-    private LinearLayout drawerList;
-    private final TextView[] partitionSegViews = new TextView[5]; // 全部+4分区
     // v2.6 full-page detail state (tab 21 poem, 22 literature)
     private String[] detailPoem = null;
     private String detailLitKind = null;
@@ -276,15 +268,13 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
 
-        root.addView(buildHeader());
-
         ScrollView scroll = new ScrollView(this);
         pageScroll = scroll;
         scroll.setVerticalScrollBarEnabled(false);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         int sidePad = isLandscape() ? dp(72) : dp(20);
-        content.setPadding(sidePad, dp(4), sidePad, dp(24));
+        content.setPadding(sidePad, dp(10), sidePad, dp(104));
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -295,18 +285,23 @@ public class MainActivity extends Activity {
         shell.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        buildDrawer(shell);
+        buildFab(shell);
         setContentView(shell);
         instance = this;
         if (savedInstanceState != null) {
             currentTab = savedInstanceState.getInt("tab", 0);
-            partition = savedInstanceState.getInt("partition", partitionOf(currentTab));
             detailReturnTab = savedInstanceState.getInt("detailReturnTab", 19);
             detailPoem = savedInstanceState.getStringArray("detailPoem");
             detailLitKind = savedInstanceState.getString("detailLitKind");
             litSection = savedInstanceState.getInt("litSection", 0);
             previousTab = savedInstanceState.getInt("previousTab", 0);
             detailLitRaw = savedInstanceState.getString("detailLitRaw");
+            moduleQuery = savedInstanceState.getString("moduleQuery", "");
+            allQuery = savedInstanceState.getString("allQuery", "");
+            schedDay = savedInstanceState.getLong("schedDay", 0);
+            healthDay = savedInstanceState.getLong("healthDay", 0);
+            long dm = savedInstanceState.getLong("displayedMonth", 0);
+            if (dm > 0) displayedMonth.setTimeInMillis(dm);
             rebuildNav(false);
         }
 
@@ -325,13 +320,18 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putInt("tab", currentTab);
-        out.putInt("partition", partition);
         out.putInt("detailReturnTab", detailReturnTab);
         if (detailPoem != null) out.putStringArray("detailPoem", detailPoem);
         out.putString("detailLitKind", detailLitKind);
         out.putInt("litSection", litSection);
         out.putInt("previousTab", previousTab);
         out.putString("detailLitRaw", detailLitRaw);
+        out.putString("moduleQuery", moduleQuery);
+        out.putString("allQuery", allQuery);
+        out.putLong("schedDay", schedDay);
+        out.putLong("healthDay", healthDay);
+        if (displayedMonth != null)
+            out.putLong("displayedMonth", displayedMonth.getTimeInMillis());
     }
 
     @Override
@@ -357,27 +357,42 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    // v3.3 IA: five fixed root tabs. 0今日 4规划 23专注 24记录 25全部.
+    private boolean isRootTab(int tab) {
+        return tab == 0 || tab == 4 || tab == 23 || tab == 24 || tab == 25;
+    }
+    private int rootTabOf(int tab) {
+        if (isRootTab(tab)) return tab;
+        if (tab == 1 || tab == 10 || tab == 14) return 4;              // 规划域
+        if (tab == 11 || tab == 12 || tab == 9 || tab == 7) return 23; // 专注域
+        if (tab == 8 || tab == 16 || tab == 13 || tab == 15
+                || tab == 5 || tab == 6) return 24;                    // 记录域
+        return 25; // 文学/设置/开发等经「全部」进入
+    }
+
     @Override
     public void onBackPressed() {
-        if (drawerOpen) { closeDrawer(); return; }
+        if (!navStack.isEmpty()) {
+            pageAnimDir = -1; navPop = true;
+            switchTab(navStack.remove(navStack.size() - 1)); return;
+        }
         if (currentTab == 21 || currentTab == 22) {
             pageAnimDir = -1; switchTab(detailReturnTab); return;
         }
-        if (partition != partitionOf(currentTab)) {
-            switchPartition(partitionOf(currentTab)); return;
-        }
-        int home = partitionHome(partitionOf(currentTab));
-        if (currentTab != home) { switchTab(home); return; }
+        if (!isRootTab(currentTab)) { switchTab(rootTabOf(currentTab)); return; }
         if (currentTab != 0) { switchTab(0); return; }
         super.onBackPressed();
     }
 
     private void goBackPage() {
+        if (!navStack.isEmpty()) {
+            pageAnimDir = -1; navPop = true;
+            switchTab(navStack.remove(navStack.size() - 1)); return;
+        }
         if (currentTab == 21 || currentTab == 22) {
             pageAnimDir = -1; switchTab(detailReturnTab); return;
         }
-        int target = (previousTab != currentTab && previousTab >= 0) ? previousTab : 0;
-        switchTab(target);
+        switchTab(rootTabOf(currentTab));
     }
 
     @Override
@@ -386,21 +401,7 @@ public class MainActivity extends Activity {
         if (action == android.view.MotionEvent.ACTION_DOWN) {
             touchDownX = ev.getX();
             touchDownY = ev.getY();
-            edgeSwipeTracking = !drawerOpen && touchDownX < dp(28);
-        } else if (action == android.view.MotionEvent.ACTION_MOVE) {
-            float dx = ev.getX() - touchDownX;
-            float dy = ev.getY() - touchDownY;
-            if (edgeSwipeTracking && dx > dp(42) && dx > Math.abs(dy) * 1.5f) {
-                edgeSwipeTracking = false;
-                openDrawer();
-                return true;
-            }
-            if (drawerOpen && touchDownX < drawerWidth() && dx < -dp(48)
-                    && Math.abs(dx) > Math.abs(dy) * 1.5f) {
-                touchDownX = ev.getX();
-                closeDrawer();
-                return true;
-            }
+            edgeSwipeTracking = false;
         } else if (action == android.view.MotionEvent.ACTION_UP
                 || action == android.view.MotionEvent.ACTION_CANCEL) {
             edgeSwipeTracking = false;
@@ -437,94 +438,14 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---------- chrome: header + floating pill nav ----------
-
-    private View buildHeader() {
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(12), dp(8), dp(16), dp(4));
-
-        FrameLayout menuBtn = new FrameLayout(this);
-        menuBtn.setBackground(ripple(rounded(0, dp(22), 0), accentAlpha(0x1A)));
-        ImageView menuIcon = icon(R.drawable.ic_menu, TEAL, 22);
-        FrameLayout.LayoutParams miLp = new FrameLayout.LayoutParams(dp(22), dp(22));
-        miLp.gravity = Gravity.CENTER;
-        menuBtn.addView(menuIcon, miLp);
-        feedback(menuBtn);
-        menuBtn.setContentDescription("打开侧边栏菜单");
-        menuBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openDrawer(); }
-        });
-        LinearLayout.LayoutParams menuLp = new LinearLayout.LayoutParams(dp(48), dp(48));
-        menuLp.setMargins(0, 0, dp(10), 0);
-        header.addView(menuBtn, menuLp);
-
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        texts.setPadding(dp(2), 0, 0, 0);
-        TextView name = tv("青悠记", 17, INK, true);
-        name.setPadding(0, 0, 0, 0);
-        texts.addView(name);
-        headerDate = tv("", 12.5f, MUTED, false);
-        headerDate.setPadding(0, dp(1), 0, 0);
-        texts.addView(headerDate);
-        header.addView(texts, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        return header;
-    }
-
-    // Partition navigation (v2.5): sidebar picks partition, bottom bar
-    // shows that partition's submodules (<=5, overflow via 更多).
-    private int partitionOf(int tab) {
-        if (tab == 19 || tab == 20 || tab == 21 || tab == 22) return 2;
-        if (tab == 3 || tab == 17 || tab == 18) return 3;
-        if (tab == 0 || tab == 1 || tab == 4 || tab == 10) return 0;
-        return 1;
-    }
-    private int partitionHome(int part) {
-        return part == 1 ? 11 : part == 2 ? 19 : part == 3 ? 3 : 0;
-    }
-    // v2.9: tapping a partition only swaps the bottom bar submodules and
-    // highlights the partition; the current page stays put (no jump).
-    // Tapping a concrete submodule (drawer item / bottom slot) navigates.
-    private void switchPartition(int part) {
-        drawerFilter = part;
-        if (part != partition) {
-            partition = part;
-            rebuildNav(true);
-        }
-        refreshPartitionSeg();
-        if (drawerOpen) populateDrawerList(true);
-    }
-
-    /** v3.0: 「全部」shows every group; bottom bar keeps current partition. */
-    private void showAllDrawerGroups() {
-        drawerFilter = -1;
-        refreshPartitionSeg();
-        if (drawerOpen) populateDrawerList(true);
-    }
-
-    private void refreshPartitionSeg() {
-        for (int i = 0; i < partitionSegViews.length; i++) {
-            TextView t = partitionSegViews[i];
-            if (t == null) continue;
-            boolean active = i == 0 ? drawerFilter == -1
-                    : drawerFilter == i - 1;
-            t.setTextColor(active ? INK : MUTED);
-            t.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            t.setBackground(active ? rounded(CARD, dp(12), 0) : null);
-        }
-    }
-
+    // v3.3: ONE fixed bottom tab bar for the whole app (designer spec):
+    // 今日 | 规划 | 专注 | 记录 | 全部. Equal width, attached full-width,
+    // hairline top, never changes shape; creation lives on the FAB.
     private View buildBottomNav() {
         navHost = new FrameLayout(this);
         navHost.setBackgroundColor(BG);
-        navHost.setClipChildren(false);
-        navHost.setClipToPadding(false);
         navHost.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(88)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(65)));
         rebuildNav(false);
         return navHost;
     }
@@ -535,173 +456,116 @@ public class MainActivity extends Activity {
         for (int i = 0; i < tabViews.length; i++) {
             tabViews[i] = null; tabIcons[i] = null; tabLabels[i] = null; tabPills[i] = null;
         }
-        int screenW = getResources().getDisplayMetrics().widthPixels;
-        int barW = Math.min(screenW - dp(32), dp(560));
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        View hair = new View(this);
+        hair.setBackgroundColor(LINE);
+        wrap.addView(hair, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1) / 2)));
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(8), dp(4), dp(8), dp(4));
-        // Liquid Glass approximation: translucent material + hairline.
-        // No real blur without deps; 85% white / 80% dark + separator.
-        int glass = darkMode ? 0xCC1C1C1E : 0xD9FFFFFF;
-        bar.setBackground(rounded(glass, dp(28), LINE));
-        bar.setElevation(dp(4));
-        FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(barW, dp(60));
-        barLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        barLp.bottomMargin = dp(10);
-        navHost.addView(bar, barLp);
-
-        // slots: {name, iconRes, action} action>=0 tab, -1 center new,
-        // -2 more, -3..-6 lit sections, -7 params, -8 devtools, -9 changelog
-        Object[][] slots;
-        if (partition == 1) slots = new Object[][]{
-                {"习惯", R.drawable.ic_check, 11},
-                {"番茄", R.drawable.ic_timer, 12},
-                {"计时", R.drawable.ic_activity, 9},
-                {"健康", R.drawable.ic_activity, 5},
-                {"更多", R.drawable.ic_list, -2}};
-        else if (partition == 2) slots = new Object[][]{
-                {"诗词", R.drawable.ic_leaf, 19},
-                {"哲思", R.drawable.ic_edit, -3},
-                {"典故", R.drawable.ic_edit, -4},
-                {"古文", R.drawable.ic_edit, -5},
-                {"金句", R.drawable.ic_leaf, -6}};
-        else if (partition == 3) slots = new Object[][]{
-                {"设置", R.drawable.ic_settings, 3},
-                {"参数", R.drawable.ic_list, -7},
-                {"开发", R.drawable.ic_activity, -8},
-                {"更新", R.drawable.ic_calendar, -9}};
-        else slots = new Object[][]{
+        bar.setPadding(dp(8), dp(4), dp(8), dp(6));
+        int glass = darkMode ? 0xE61C1C1E : 0xF2FFFFFF;
+        bar.setBackgroundColor(glass);
+        Object[][] slots = {
                 {"今日", R.drawable.ic_today, 0},
-                {"日历", R.drawable.ic_calendar, 1},
-                {"新建", R.drawable.ic_plus, -1},
-                {"提醒", R.drawable.ic_timer, 10},
-                {"全部", R.drawable.ic_list, 4}};
-
+                {"规划", R.drawable.ic_calendar, 4},
+                {"专注", R.drawable.ic_timer, 23},
+                {"记录", R.drawable.ic_edit, 24},
+                {"全部", R.drawable.ic_grid, 25}};
         for (Object[] slot : slots) {
             final String name = (String) slot[0];
             final int action = (Integer) slot[2];
-            if (action == -1) {
-                View spacer = new View(this);
-                bar.addView(spacer, new LinearLayout.LayoutParams(0, dp(52), 1.15f));
-                continue;
-            }
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(0, dp(2), 0, dp(2));
             FrameLayout pill = new FrameLayout(this);
-            ImageView iv = icon((Integer) slot[1], FAINT, 22);
-            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(22), dp(22));
+            ImageView iv = icon((Integer) slot[1], FAINT, 23);
+            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(23), dp(23));
             ivLp.gravity = Gravity.CENTER;
             pill.addView(iv, ivLp);
-            item.addView(pill, new LinearLayout.LayoutParams(dp(48), dp(28)));
+            item.addView(pill, new LinearLayout.LayoutParams(dp(52), dp(29)));
             TextView label = tv(name, 11.5f, FAINT, false);
             label.setGravity(Gravity.CENTER);
-            label.setPadding(0, dp(2), 0, 0);
+            label.setPadding(0, dp(1), 0, 0);
             item.addView(label);
             feedback(item);
             item.setContentDescription(name);
             item.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { onNavSlot(action); }
+                @Override public void onClick(View v) { switchTab(action); }
             });
-            if (action >= 0) {
-                tabViews[action] = item; tabIcons[action] = iv;
-                tabLabels[action] = label; tabPills[action] = pill;
-            } else if (action <= -3 && action >= -6) {
-                int key = 24 + (-action - 3); // 24..27 lit section keys
-                tabViews[key] = item; tabIcons[key] = iv;
-                tabLabels[key] = label; tabPills[key] = pill;
-            } else if (action == -2 || action == -7 || action == -8) {
-                int key = action == -2 ? 28 : action == -7 ? 29 : 30;
-                tabViews[key] = item; tabIcons[key] = iv;
-                tabLabels[key] = label; tabPills[key] = pill;
-            }
-            bar.addView(item, new LinearLayout.LayoutParams(0, dp(52), 1f));
+            tabViews[action] = item; tabIcons[action] = iv;
+            tabLabels[action] = label; tabPills[action] = pill;
+            bar.addView(item, new LinearLayout.LayoutParams(0, dp(54), 1f));
         }
-        if (partition == 0) {
-            centerWrap = new LinearLayout(this);
-            centerWrap.setOrientation(LinearLayout.VERTICAL);
-            centerWrap.setGravity(Gravity.CENTER_HORIZONTAL);
-            centerWrap.setClipChildren(false);
-            centerWrap.setElevation(dp(4));
-            centerCircle = new FrameLayout(this);
-            centerIcon = icon(R.drawable.ic_plus, ON_ACCENT, 24);
-            FrameLayout.LayoutParams ciLp = new FrameLayout.LayoutParams(dp(24), dp(24));
-            ciLp.gravity = Gravity.CENTER;
-            centerCircle.addView(centerIcon, ciLp);
-            centerCircle.setElevation(dp(4));
-            centerCircle.setBackground(ripple(rounded(ACCENT_FILL, dp(26), 0), 0x33FFFFFF));
-            centerWrap.addView(centerCircle, new LinearLayout.LayoutParams(dp(52), dp(52)));
-            centerLabel = tv("新建", 11.5f, TEAL_DEEP, true);
-            centerLabel.setGravity(Gravity.CENTER);
-            centerLabel.setPadding(0, dp(2), 0, 0);
-            centerWrap.addView(centerLabel);
-            feedback(centerWrap);
-            centerWrap.setContentDescription("新建规划");
-            centerWrap.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { showPlanEditor(null); }
-            });
-            FrameLayout.LayoutParams cwLp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cwLp.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
-            cwLp.topMargin = dp(2);
-            navHost.addView(centerWrap, cwLp);
-            centerWrap.bringToFront();
-        }
+        wrap.addView(bar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
+        navHost.addView(wrap, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
         refreshNav(false);
         if (animate) {
-            bar.setAlpha(0f); bar.setTranslationY(dp(10));
-            bar.animate().alpha(1f).translationY(0).setDuration(dur(300))
+            bar.setAlpha(0f);
+            bar.animate().alpha(1f).setDuration(dur(240))
                     .setInterpolator(appleEase()).start();
         }
     }
 
-    private void onNavSlot(int action) {
-        if (action >= 0) { switchTab(action); return; }
-        if (action == -2) { showMoreSheet(); return; }
-        if (action <= -3 && action >= -6) {
-            litSection = -action - 3;
-            if (currentTab == 20) render(); else switchTab(20);
-            refreshNav(true);
-            return;
-        }
-        if (action == -7 || action == -8) {
-            JSONObject root = Store.load(this);
-            if (!Store.devUnlocked(root)) {
-                toast("开发者模式未开启：在设置「关于」连点版本号 7 次");
-                switchTab(3);
-            } else if (action == -7) switchTab(17);
-            else switchTab(18);
-            return;
-        }
-        if (action == -9) showChangelogSheet();
+    /** Global create FAB (Things-style, bottom-right above the tab bar).
+     *  Shown on the four working tab homes only; opens a create sheet. */
+    private void buildFab(FrameLayout shell) {
+        fabBtn = new FrameLayout(this);
+        fabBtn.setBackground(ripple(rounded(ACCENT_FILL, dp(28), 0), 0x33FFFFFF));
+        fabBtn.setElevation(dp(6));
+        ImageView iv = icon(R.drawable.ic_plus, ON_ACCENT, 26);
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(26), dp(26));
+        ivLp.gravity = Gravity.CENTER;
+        fabBtn.addView(iv, ivLp);
+        feedback(fabBtn);
+        fabBtn.setContentDescription("新建");
+        fabBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showCreateSheet(); }
+        });
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(56), dp(56));
+        lp.gravity = Gravity.BOTTOM | Gravity.END;
+        lp.setMargins(0, 0, dp(20), dp(81));
+        shell.addView(fabBtn, lp);
     }
 
-    private void showMoreSheet() {
+    private void showCreateSheet() {
         final Dialog dialog = bottomSheet();
         LinearLayout sheet = sheetLayout(dialog);
-        TextView title = tv("记录 · 更多", 18, INK, true);
+        TextView title = tv("新建", 18, INK, true);
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         Object[][] items = {
-                {"健身", R.drawable.ic_activity, 6}, {"学习", R.drawable.ic_edit, 7},
-                {"每日复盘", R.drawable.ic_edit, 8}, {"周复盘", R.drawable.ic_calendar, 16},
-                {"记账", R.drawable.ic_list, 13}, {"倒数日", R.drawable.ic_calendar_add, 14},
-                {"随手记", R.drawable.ic_edit, 15}};
+                {"新建规划", R.drawable.ic_calendar_add, 0},
+                {"快捷提醒", R.drawable.ic_bell, 10},
+                {"记一笔账", R.drawable.ic_list, 13},
+                {"随手记", R.drawable.ic_edit, 15},
+                {"倒数日", R.drawable.ic_calendar, 14},
+                {"习惯打卡", R.drawable.ic_check, 11}};
         for (final Object[] it : items) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dp(52));
+            row.setMinimumHeight(dp(54));
             row.setPadding(dp(8), dp(6), dp(8), dp(6));
-            row.addView(icon((Integer) it[1], TEAL, 22),
-                    new LinearLayout.LayoutParams(dp(36), dp(36)));
+            row.addView(icon((Integer) it[1], TEAL_DEEP, 22),
+                    new LinearLayout.LayoutParams(dp(38), dp(38)));
             row.addView(tv((String) it[0], 16, INK, false));
             feedback(row);
             row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    dialog.dismiss(); switchTab((Integer) it[2]);
+                    dialog.dismiss();
+                    int act = (Integer) it[2];
+                    if (act == 0) showPlanEditor(null);
+                    else {
+                        if (act == 11 || act == 14 || act == 13)
+                            pendingScrollBottom = true;
+                        switchTab(act);
+                    }
                 }
             });
             sheet.addView(row);
@@ -710,32 +574,22 @@ public class MainActivity extends Activity {
     }
 
     private void refreshNav(boolean animate) {
+        int root = rootTabOf(currentTab);
         for (int i = 0; i < tabViews.length; i++) {
             if (tabViews[i] == null) continue;
-            boolean active = (i < 24 && i == currentTab)
-                    || (currentTab == 21 && i == 19)
-                    || ((currentTab == 20 || currentTab == 22) && i == 24 + litSection)
-                    || (i == 28 && (currentTab == 6 || currentTab == 7
-                            || currentTab == 8 || currentTab == 13
-                            || currentTab == 14 || currentTab == 15
-                            || currentTab == 16))
-                    || (i == 29 && currentTab == 17)
-                    || (i == 30 && currentTab == 18);
+            boolean active = i == root;
             tabIcons[i].setColorFilter(active ? TEAL_DEEP : FAINT);
             tabLabels[i].setTextColor(active ? TEAL_DEEP : FAINT);
             tabLabels[i].setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            tabPills[i].setBackground(active ? rounded(SOFT, dp(14), 0) : null);
-            if (tabViews[i] != null) {
-                tabViews[i].setSelected(active);
-                if (Build.VERSION.SDK_INT >= 30)
-                    tabViews[i].setStateDescription(active ? "已选中" : null);
-            }
+            tabPills[i].setBackground(active ? rounded(SOFT, dp(15), 0) : null);
+            tabViews[i].setSelected(active);
+            if (Build.VERSION.SDK_INT >= 30)
+                tabViews[i].setStateDescription(active ? "已选中" : null);
             if (animate && active) {
                 tabPills[i].setScaleX(0.92f);
                 tabPills[i].setAlpha(0.6f);
                 tabPills[i].animate().scaleX(1f).alpha(1f).setDuration(dur(220))
-                        .setInterpolator(appleEase())
-                        .start();
+                        .setInterpolator(appleEase()).start();
             }
         }
     }
@@ -744,21 +598,28 @@ public class MainActivity extends Activity {
 
     private void switchTab(int tab) {
         if (tab == currentTab && !firstRender) {
-            int part = partitionOf(tab);
-            if (part != partition) { partition = part; rebuildNav(true); }
             if (pageScroll != null) pageScroll.smoothScrollTo(0, 0);
             return;
         }
         if (tab != currentTab) previousTab = currentTab;
+        if (!navPop) {
+            if (isRootTab(tab)) navStack.clear();
+            else if (tab != currentTab) {
+                navStack.add(currentTab);
+                if (navStack.size() > 12) navStack.remove(0);
+            }
+        }
+        navPop = false;
         currentTab = tab;
-        int part = partitionOf(tab);
-        if (part != partition) { partition = part; rebuildNav(true); }
         render();
     }
 
     private void render() {
-        headerDate.setText(Store.fmtDate(System.currentTimeMillis()) + " · "
-                + Store.weekdayName(Store.dowMon1(Calendar.getInstance())));
+        if (fabBtn != null) fabBtn.setVisibility(
+                (currentTab == 0 || currentTab == 4 || currentTab == 1
+                        || currentTab == 10 || currentTab == 14
+                        || currentTab == 23 || currentTab == 24)
+                        ? View.VISIBLE : View.GONE);
         boolean tabChanged = currentTab != lastRenderedTab;
         if (!tabChanged && !firstRender) pageAnimDir = 0;
         refreshNav(tabChanged);
@@ -781,6 +642,9 @@ public class MainActivity extends Activity {
         else if (currentTab == 14) renderCountdowns(root);
         else if (currentTab == 15) renderNotes(root);
         else if (currentTab == 16) renderWeekly(root);
+        else if (currentTab == 23) renderHub(root, 1, "专注", "番茄、习惯、计时、学习");
+        else if (currentTab == 24) renderHub(root, 2, "记录", "复盘、记账、随手记、身体");
+        else if (currentTab == 25) renderAllModules(root);
         else if (currentTab == 19) renderPoetry(root);
         else if (currentTab == 20) renderLiterature(root);
         else if (currentTab == 21) renderPoemDetail(root);
@@ -789,6 +653,14 @@ public class MainActivity extends Activity {
         else if (currentTab == 18 && Store.devUnlocked(Store.settings(root))) renderDevTools(root);
         else renderSettings(root);
         lastRenderedTab = currentTab;
+        if (pendingScrollBottom) {
+            pendingScrollBottom = false;
+            if (pageScroll != null) pageScroll.post(new Runnable() {
+                @Override public void run() {
+                    pageScroll.fullScroll(View.FOCUS_DOWN);
+                }
+            });
+        }
         if (monthAnimDir != 0 && content.getChildCount() > 0) {
             View card = content.getChildAt(0);
             card.setAlpha(0.25f);
@@ -928,7 +800,24 @@ public class MainActivity extends Activity {
                 + calNow.get(Calendar.DAY_OF_MONTH) + "日 "
                 + Store.weekdayName(Store.dowMon1(calNow)), 30, INK, true);
         dateTitle.setPadding(dp(2), dp(4), 0, 0);
-        content.addView(dateTitle);
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.addView(dateTitle, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        FrameLayout gear = new FrameLayout(this);
+        gear.setBackground(ripple(rounded(CARD, dp(24), LINE), accentAlpha(0x14)));
+        ImageView gearIcon = icon(R.drawable.ic_settings, MUTED, 21);
+        FrameLayout.LayoutParams gearLp = new FrameLayout.LayoutParams(dp(21), dp(21));
+        gearLp.gravity = Gravity.CENTER;
+        gear.addView(gearIcon, gearLp);
+        feedback(gear);
+        gear.setContentDescription("设置");
+        gear.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { switchTab(3); }
+        });
+        titleRow.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        content.addView(titleRow);
         String subText = greeting() + "，jin"
                 + (todayPendingCount == 0 && overdueCount == 0 ? " · 今天没有待办"
                         : " · 今天还有 " + todayPendingCount + " 件事"
@@ -937,7 +826,6 @@ public class MainActivity extends Activity {
         greetSub.setPadding(dp(2), dp(2), 0, dp(12));
         content.addView(greetSub);
 
-        content.addView(segmentTabs());
 
         // ---- hero card v3.1: compact, after user reference card ----
         // Top small label + white pill, one-line title, big countdown
@@ -1488,37 +1376,6 @@ public class MainActivity extends Activity {
         hideReminderBanner();
         render();
         showReminderBanner(); // next queued reminder, if any
-    }
-
-    /** Segmented tabs under the date title; switch to module pages. */
-    private View segmentTabs() {
-        LinearLayout track = new LinearLayout(this);
-        track.setOrientation(LinearLayout.HORIZONTAL);
-        track.setPadding(dp(4), dp(4), dp(4), dp(4));
-        track.setBackground(rounded(SOFT2, dp(24), 0));
-        String[] names = {"今天", "身体", "训练", "学习", "进展"};
-        final int[] tabs = {0, 5, 6, 7, 8};
-        for (int i = 0; i < names.length; i++) {
-            final int tab = tabs[i];
-            boolean selected = i == 0;
-            TextView seg = tv(names[i], 14, selected ? INK : MUTED, selected);
-            seg.setGravity(Gravity.CENTER);
-            seg.setPadding(0, dp(10), 0, dp(10));
-            seg.setMinHeight(dp(48));
-            if (selected) {
-                seg.setBackground(rounded(darkMode ? LINE : CARD, dp(20), 0));
-                seg.setElevation(0);
-            } else {
-                seg.setBackground(ripple(rounded(0x00000000, dp(20), 0), accentAlpha(0x14)));
-            }
-            feedback(seg);
-            seg.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { if (tab != 0) switchTab(tab); }
-            });
-            track.addView(seg, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        }
-        return track;
     }
 
     /** Hero background v3.1: light cyan gradient + fine wave-contour
@@ -2238,165 +2095,11 @@ public class MainActivity extends Activity {
     }
 
 
-    // ---------- sidebar drawer (v1.9) ----------
-
-    private int drawerWidth() {
-        int screenW = getResources().getDisplayMetrics().widthPixels;
-        return Math.min(dp(isLandscape() ? 300 : 308), (int) (screenW * 0.84f));
-    }
-
-    private void buildDrawer(FrameLayout shell) {
-        drawerScrim = new View(this);
-        drawerScrim.setBackgroundColor(0x66000000);
-        drawerScrim.setAlpha(0f);
-        drawerScrim.setVisibility(View.GONE);
-        drawerScrim.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { closeDrawer(); }
-        });
-        shell.addView(drawerScrim, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-
-        drawerPanel = new LinearLayout(this);
-        drawerPanel.setOrientation(LinearLayout.VERTICAL);
-        drawerPanel.setBackgroundColor(BG);
-        drawerPanel.setElevation(dp(8));
-        drawerScroll = new ScrollView(this);
-        drawerScroll.setVerticalScrollBarEnabled(false);
-        drawerPanel.addView(drawerScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                drawerWidth(), ViewGroup.LayoutParams.MATCH_PARENT);
-        lp.gravity = Gravity.START;
-        drawerPanel.setLayoutParams(lp);
-        drawerPanel.setTranslationX(-drawerWidth());
-        drawerPanel.setVisibility(View.GONE);
-        shell.addView(drawerPanel);
-    }
-
-    private void openDrawer() {
-        if (drawerPanel == null) return;
-        rebuildDrawerMenu();
-        drawerPanel.getLayoutParams().width = drawerWidth();
-        drawerPanel.requestLayout();
-        drawerOpen = true;
-        drawerScrim.setVisibility(View.VISIBLE);
-        drawerPanel.setVisibility(View.VISIBLE);
-        drawerScrim.animate().cancel();
-        drawerPanel.animate().cancel();
-        drawerScrim.animate().alpha(1f).setDuration(dur(240)).start();
-        drawerPanel.animate().translationX(0).setDuration(dur(300))
-                .setInterpolator(appleEase())
-                .start();
-    }
-
-    private void closeDrawer() {
-        if (drawerPanel == null || !drawerOpen) return;
-        drawerOpen = false;
-        drawerScrim.animate().cancel();
-        drawerPanel.animate().cancel();
-        drawerScrim.animate().alpha(0f).setDuration(dur(180))
-                .withEndAction(new Runnable() {
-                    @Override public void run() {
-                        if (!drawerOpen) drawerScrim.setVisibility(View.GONE);
-                    }
-                }).start();
-        drawerPanel.animate().translationX(-drawerWidth()).setDuration(dur(220))
-                .setInterpolator(appleEase())
-                .withEndAction(new Runnable() {
-                    @Override public void run() {
-                        if (!drawerOpen) drawerPanel.setVisibility(View.GONE);
-                    }
-                }).start();
-    }
-
-    private void rebuildDrawerMenu() {
-        JSONObject root = Store.load(this);
-        long now = System.currentTimeMillis();
-        LinearLayout menu = new LinearLayout(this);
-        menu.setOrientation(LinearLayout.VERTICAL);
-        menu.setPadding(dp(20), dp(30), dp(20), dp(32));
-
-        LinearLayout brand = new LinearLayout(this);
-        brand.setOrientation(LinearLayout.HORIZONTAL);
-        brand.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout logo = new FrameLayout(this);
-        logo.setBackground(rounded(darkenForContrast(0xFF17B3A6, Color.WHITE, 3.1), dp(12), 0));
-        logo.setElevation(0);
-        ImageView logoImg = new ImageView(this);
-        logoImg.setImageResource(R.drawable.ic_launcher_foreground);
-        logoImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        FrameLayout.LayoutParams liLp = new FrameLayout.LayoutParams(dp(64), dp(64));
-        liLp.gravity = Gravity.CENTER;
-        logo.addView(logoImg, liLp);
-        brand.addView(logo, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        LinearLayout brandTexts = new LinearLayout(this);
-        brandTexts.setOrientation(LinearLayout.VERTICAL);
-        brandTexts.setPadding(dp(13), 0, 0, 0);
-        TextView appName = tv("青悠记", 22, INK, true);
-        appName.setPadding(0, 0, 0, 0);
-        brandTexts.addView(appName);
-        TextView slogan = tv("用心记时间 · 数据只存本地", 12, MUTED, false);
-        slogan.setPadding(0, dp(2), 0, 0);
-        brandTexts.addView(slogan);
-        brand.addView(brandTexts, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        menu.addView(brand);
-
-        // v3.0 partition selector: fixed 全部/规划/记录/文学/设置.
-        // Tapping a partition filters the drawer list to that group and
-        // swaps the bottom bar; 全部 shows every group. Drawer stays open,
-        // current page does not jump. New features join an existing group
-        // by adding one row in populateDrawerList().
-        LinearLayout seg = new LinearLayout(this);
-        seg.setOrientation(LinearLayout.HORIZONTAL);
-        seg.setBackground(rounded(SOFT2, dp(14), 0));
-        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
-        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        segLp.topMargin = dp(22);
-        String[] partNames = {"全部", "规划", "记录", "文学", "设置"};
-        for (int i = 0; i < partNames.length; i++) {
-            final int idx = i;
-            boolean activeSeg = i == 0 ? drawerFilter == -1 : drawerFilter == i - 1;
-            TextView t = tv(partNames[i], 13.5f, activeSeg ? INK : MUTED, activeSeg);
-            t.setGravity(Gravity.CENTER);
-            t.setMaxLines(1);
-            if (activeSeg) t.setBackground(rounded(CARD, dp(11), 0));
-            feedback(t);
-            partitionSegViews[i] = t;
-            t.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    if (idx == 0) showAllDrawerGroups();
-                    else switchPartition(idx - 1);
-                }
-            });
-            seg.addView(t, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        }
-        menu.addView(seg, segLp);
-
-        drawerList = new LinearLayout(this);
-        drawerList.setOrientation(LinearLayout.VERTICAL);
-        menu.addView(drawerList);
-        populateDrawerList(false);
-
-        TextView foot = tv("从屏幕左边缘右滑也能打开菜单", 11.5f, FAINT, false);
-        foot.setPadding(dp(6), dp(20), 0, 0);
-        menu.addView(foot);
-
-        drawerScroll.removeAllViews();
-        drawerScroll.addView(menu);
-        drawerScroll.scrollTo(0, 0);
-    }
-
-    /** Drawer entries: {partition, icon, title, summary, tab, badge}.
-     *  Filtered by drawerFilter (-1 = 全部). Add a feature = add one row
-     *  under its partition; group headers follow automatically. */
-    private void populateDrawerList(boolean animate) {
-        if (drawerList == null) return;
-        JSONObject root = Store.load(this);
-        long now = System.currentTimeMillis();
+    // ---------- v3.3 hubs: 专注 / 记录 / 全部 ----------
+    // Module entries shared by hubs and the 全部 grid:
+    // {group, icon, title, summary, tab, badge}. Literature sections use
+    // tab 100+litSection. Add a feature = add one row here.
+    private Object[][] moduleEntries(JSONObject root, long now) {
         JSONObject active = Store.activeTimer(root);
         String timerSummary = active != null
                 ? ("countdown".equals(active.optString("mode")) ? "倒计时中 · " : "计时中 · ")
@@ -2412,64 +2115,40 @@ public class MainActivity extends Activity {
             if (plan != null && plan.optLong("due") < Store.startOfDay(now) + 24L * 3600 * 1000
                     && !Store.isSkippedState(plan)) todayLeft++;
         }
-        Object[][] entries = {
-            {0, R.drawable.ic_today, "今日规划",
-                todayLeft == 0 ? "今天都安排好了" : "还有 " + todayLeft + " 件待处理", 0, false},
+        return new Object[][]{
+            {0, R.drawable.ic_today, "今日", todayLeft == 0
+                    ? "今天都安排好了" : "还有 " + todayLeft + " 件待处理", 0, false},
+            {0, R.drawable.ic_list, "全部规划", "搜索、筛选所有规划", 4, false},
             {0, R.drawable.ic_calendar, "日历统计", "完成情况与过往记录", 1, false},
-            {0, R.drawable.ic_search, "全部规划", "搜索、筛选所有规划", 4, false},
-            {0, R.drawable.ic_bell, "快捷提醒",
-                shortCount == 0 ? "喝水 / 活动 / 护眼" : shortCount + " 个进行中",
-                10, shortCount > 0},
-            {1, R.drawable.ic_check, "习惯打卡", habitSummary(root, now), 11, false},
+            {0, R.drawable.ic_bell, "快捷提醒", shortCount == 0
+                    ? "喝水 / 活动 / 护眼" : shortCount + " 个进行中", 10, shortCount > 0},
+            {0, R.drawable.ic_calendar_add, "倒数日", countdownSummary(root, now), 14, false},
             {1, R.drawable.ic_timer, "番茄专注", pomodoroSummary(root), 12,
-                Store.activePomodoro(root) != null},
-            {1, R.drawable.ic_timer, "行为计时", timerSummary, 9, active != null},
-            {1, R.drawable.ic_moon, "健康记录", healthSub(root, now), 5, false},
-            {1, R.drawable.ic_activity, "健身记录", gymSub(root, now), 6, false},
+                    Store.activePomodoro(root) != null},
+            {1, R.drawable.ic_check, "习惯打卡", habitSummary(root, now), 11, false},
+            {1, R.drawable.ic_clock, "行为计时", timerSummary, 9, active != null},
             {1, R.drawable.ic_list, "学习", studySub(root, now), 7, false},
-            {1, R.drawable.ic_edit, "每日复盘",
-                diary == null ? "今天还没写" : diary.optString("mood") + " 已记录", 8, false},
-            {1, R.drawable.ic_activity, "周复盘",
-                "本周计划、专注、习惯与支出汇总", 16, false},
-            {1, R.drawable.ic_list, "记账", moneySummary(root, now), 13, false},
-            {1, R.drawable.ic_calendar_add, "倒数日", countdownSummary(root, now), 14, false},
-            {1, R.drawable.ic_edit, "随手记",
-                Store.notes(root).length() == 0 ? "想法先记下来，再转规划"
-                        : Store.notes(root).length() + " 条想法暂存", 15, false},
-            {2, R.drawable.ic_leaf, "诗词", "每日一句 · 唐诗宋词文库", 19, false},
-            {2, R.drawable.ic_edit, "哲思典故", "哲思 · 典故成语 · 古文 · 金句", 20, false},
-            {3, R.drawable.ic_settings, "设置", "提醒、主题、备份与健康检查", 3, false},
+            {2, R.drawable.ic_edit, "每日复盘",
+                    diary == null ? "今天还没写" : diary.optString("mood") + " 已记录", 8, false},
+            {2, R.drawable.ic_activity, "周复盘", "本周计划、专注、习惯与支出汇总", 16, false},
+            {2, R.drawable.ic_grid, "记账", moneySummary(root, now), 13, false},
+            {2, R.drawable.ic_edit, "随手记", Store.notes(root).length() == 0
+                    ? "想法先记下来，再转规划"
+                    : Store.notes(root).length() + " 条想法暂存", 15, false},
+            {2, R.drawable.ic_moon, "健康记录", healthSub(root, now), 5, false},
+            {2, R.drawable.ic_activity, "健身记录", gymSub(root, now), 6, false},
+            {3, R.drawable.ic_leaf, "诗词", "每日一句 · 唐诗宋词文库", 19, false},
+            {3, R.drawable.ic_sun, "哲思", "每日哲思", 100, false},
+            {3, R.drawable.ic_edit, "典故", "典故成语", 101, false},
+            {3, R.drawable.ic_list, "古文", "古文精选", 102, false},
+            {3, R.drawable.ic_leaf, "金句", "名著金句", 103, false},
+            {4, R.drawable.ic_settings, "设置", "提醒、主题、备份与健康检查", 3, false},
         };
-        String[] groupNames = {"规划", "记录", "文学", "设置"};
-        drawerList.removeAllViews();
-        int lastGroup = -1;
-        for (Object[] e : entries) {
-            int part = (Integer) e[0];
-            if (drawerFilter != -1 && part != drawerFilter) continue;
-            if (part != lastGroup) {
-                drawerList.addView(drawerGroup(groupNames[part]));
-                lastGroup = part;
-            }
-            drawerList.addView(drawerItem((Integer) e[1], (String) e[2],
-                    (String) e[3], (Integer) e[4], (Boolean) e[5]));
-        }
-        if (animate) {
-            drawerList.setAlpha(0f);
-            drawerList.setTranslationX(dp(14));
-            drawerList.animate().alpha(1f).translationX(0)
-                    .setDuration(dur(260)).setInterpolator(appleEase()).start();
-            if (drawerScroll != null) drawerScroll.smoothScrollTo(0, 0);
-        }
     }
+    private static final String[] MODULE_GROUPS =
+            {"规划日程", "专注自律", "记录生活", "文化阅读", "系统"};
 
-    private View drawerGroup(String title) {
-        TextView t = tv(title, 13, MUTED, false);
-        t.setPadding(dp(16), dp(28), 0, dp(10));
-        return t;
-    }
-
-    private int drawerIconColor(int tab) {
-        // iOS Settings-style colored rounded squares (system colors)
+    private int moduleIconColor(int tab) {
         switch (tab) {
             case 0: return 0xFFFF9500; case 1: return 0xFFFF3B30;
             case 4: return 0xFF007AFF; case 10: return 0xFFFF2D55;
@@ -2479,23 +2158,30 @@ public class MainActivity extends Activity {
             case 8: return 0xFFAF52DE; case 16: return 0xFF5856D6;
             case 13: return 0xFF34C759; case 14: return 0xFFFF9500;
             case 15: return 0xFFFFCC00; case 19: return 0xFF30B0C7;
-            case 20: return 0xFFAF52DE; case 3: return 0xFF8E8E93;
+            case 100: return 0xFFAF52DE; case 101: return 0xFFFF9500;
+            case 102: return 0xFF5856D6; case 103: return 0xFFFF2D55;
+            case 3: return 0xFF8E8E93;
             default: return TEAL;
         }
     }
 
-    private View drawerItem(int iconRes, String title, String summary,
-                            final int tab, boolean badge) {
-        boolean selected = currentTab == tab;
+    private void openModule(int tab) {
+        if (tab >= 100) { litSection = tab - 100; switchTab(20); }
+        else switchTab(tab);
+    }
+
+    /** iOS-Settings-style module row with live summary. */
+    private View moduleRow(int iconRes, String title, String summary,
+                           final int tab, boolean badge) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(10), dp(14), dp(10));
-        row.setMinimumHeight(dp(60));
-        row.setBackground(ripple(rounded(selected ? SOFT : CARD, dp(12), LINE),
-                accentAlpha(0x1A)));
+        row.setMinimumHeight(dp(62));
+        row.setBackground(ripple(rounded(CARD, dp(14), LINE), accentAlpha(0x1A)));
         FrameLayout iconWrap = new FrameLayout(this);
-        iconWrap.setBackground(rounded(darkenForContrast(drawerIconColor(tab), Color.WHITE, 3.1), dp(8), 0));
+        iconWrap.setBackground(rounded(darkenForContrast(
+                moduleIconColor(tab), Color.WHITE, 3.1), dp(8), 0));
         ImageView iv = icon(iconRes, Color.WHITE, 17);
         FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(17), dp(17));
         ivLp.gravity = Gravity.CENTER;
@@ -2526,19 +2212,178 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dp(8));
+        lp.setMargins(0, 0, 0, dp(10));
         row.setLayoutParams(lp);
-        row.setSelected(selected);
-        if (Build.VERSION.SDK_INT >= 30)
-            row.setStateDescription(selected ? "当前页面" : null);
         feedback(row);
         row.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                closeDrawer();
-                switchTab(tab);
-            }
+            @Override public void onClick(View v) { openModule(tab); }
         });
         return row;
+    }
+
+    private void tabHead(String title, String sub, boolean gear) {
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, dp(8), 0, dp(14));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = tv(title, 30, INK, true);
+        t.setPadding(dp(2), 0, 0, 0);
+        texts.addView(t);
+        if (sub != null) {
+            TextView s = tv(sub, 13, MUTED, false);
+            s.setPadding(dp(2), dp(2), 0, 0);
+            texts.addView(s);
+        }
+        head.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (gear) {
+            FrameLayout g = new FrameLayout(this);
+            g.setBackground(ripple(rounded(CARD, dp(24), LINE), accentAlpha(0x14)));
+            ImageView gi = icon(R.drawable.ic_settings, MUTED, 21);
+            FrameLayout.LayoutParams giLp = new FrameLayout.LayoutParams(dp(21), dp(21));
+            giLp.gravity = Gravity.CENTER;
+            g.addView(gi, giLp);
+            feedback(g);
+            g.setContentDescription("设置");
+            g.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { switchTab(3); }
+            });
+            head.addView(g, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        }
+        content.addView(head);
+    }
+
+    private void renderHub(JSONObject root, int group, String title, String sub) {
+        long now = System.currentTimeMillis();
+        tabHead(title, sub, false);
+        for (Object[] e : moduleEntries(root, now)) {
+            if ((Integer) e[0] != group) continue;
+            content.addView(moduleRow((Integer) e[1], (String) e[2],
+                    (String) e[3], (Integer) e[4], (Boolean) e[5]));
+        }
+    }
+
+    private void padGridRow(LinearLayout row, int col) {
+        if (row == null || col == 0 || col >= 4) return;
+        for (int i = col; i < 4; i++) {
+            View sp = new View(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(dp(8), 0, 0, dp(8));
+            sp.setLayoutParams(lp);
+            row.addView(sp);
+        }
+    }
+
+    /** 全部: every module visible, grouped grid + search (replaces drawer). */
+    private void renderAllModules(final JSONObject root) {
+        long now = System.currentTimeMillis();
+        tabHead("全部", "所有功能都在这里", true);
+        final EditText searchIn = textInput("搜功能…", moduleQuery);
+        searchIn.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                String q = s.toString();
+                if (!q.equals(moduleQuery)) {
+                    moduleQuery = q; searchFocusPending = true; render();
+                }
+            }
+        });
+        content.addView(searchIn);
+        Object[][] entries = moduleEntries(root, now);
+        int lastGroup = -1;
+        LinearLayout gridRow = null;
+        int col = 0;
+        for (Object[] e : entries) {
+            String name = (String) e[2];
+            if (!moduleQuery.isEmpty() && !name.contains(moduleQuery)
+                    && !((String) e[3]).contains(moduleQuery)
+                    && !MODULE_GROUPS[(Integer) e[0]].contains(moduleQuery)) continue;
+            int group = (Integer) e[0];
+            if (group != lastGroup) {
+                padGridRow(gridRow, col);
+                content.addView(sectionTitle(MODULE_GROUPS[group]));
+                lastGroup = group; gridRow = null; col = 0;
+            }
+            if (gridRow == null || col == 4) {
+                gridRow = new LinearLayout(this);
+                gridRow.setOrientation(LinearLayout.HORIZONTAL);
+                content.addView(gridRow);
+                col = 0;
+            }
+            final int tab = (Integer) e[4];
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setPadding(0, dp(12), 0, dp(12));
+            cell.setMinimumHeight(dp(84));
+            cell.setBackground(ripple(rounded(CARD, dp(14), LINE), accentAlpha(0x1A)));
+            FrameLayout iconWrap = new FrameLayout(this);
+            iconWrap.setBackground(rounded(darkenForContrast(
+                    moduleIconColor(tab), Color.WHITE, 3.1), dp(9), 0));
+            ImageView iv = icon((Integer) e[1], Color.WHITE, 18);
+            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(18), dp(18));
+            ivLp.gravity = Gravity.CENTER;
+            iconWrap.addView(iv, ivLp);
+            cell.addView(iconWrap, new LinearLayout.LayoutParams(dp(34), dp(34)));
+            TextView nm = tv(name, 12.5f, INK, false);
+            nm.setGravity(Gravity.CENTER);
+            nm.setPadding(0, dp(7), 0, 0);
+            nm.setMaxLines(1);
+            cell.addView(nm);
+            LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            cellLp.setMargins(col == 0 ? 0 : dp(8), 0, 0, dp(8));
+            cell.setLayoutParams(cellLp);
+            feedback(cell);
+            cell.setContentDescription(name);
+            cell.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { openModule(tab); }
+            });
+            gridRow.addView(cell);
+            col++;
+        }
+        padGridRow(gridRow, col);
+        if (lastGroup == -1) {
+            content.addView(emptyCard(R.drawable.ic_search,
+                    "没找到这个功能", "换个关键词试试"));
+        }
+    }
+
+    /** Planning-domain view switcher (规划/日历/提醒/倒数日): same data
+     *  domain, four views — the only segmented control in the app. */
+    private View planSegment(int current) {
+        LinearLayout track = new LinearLayout(this);
+        track.setOrientation(LinearLayout.HORIZONTAL);
+        track.setPadding(dp(4), dp(4), dp(4), dp(4));
+        track.setBackground(rounded(SOFT2, dp(16), 0));
+        String[] names = {"规划", "日历", "提醒", "倒数日"};
+        final int[] tabs = {4, 1, 10, 14};
+        for (int i = 0; i < names.length; i++) {
+            final int tab = tabs[i];
+            boolean selected = tab == current;
+            TextView seg = tv(names[i], 14, selected ? INK : MUTED, selected);
+            seg.setGravity(Gravity.CENTER);
+            seg.setPadding(0, dp(10), 0, dp(10));
+            seg.setMinHeight(dp(48));
+            if (selected) seg.setBackground(rounded(darkMode ? LINE : CARD, dp(12), 0));
+            else seg.setBackground(ripple(rounded(0, dp(12), 0), accentAlpha(0x14)));
+            feedback(seg);
+            seg.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { if (tab != currentTab) switchTab(tab); }
+            });
+            track.addView(seg, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(14));
+        track.setLayoutParams(lp);
+        return track;
     }
 
     // ---------- 健康 ----------
@@ -4277,7 +4122,8 @@ public class MainActivity extends Activity {
 
     private void renderCountdowns(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead("倒数日", "重要的日子，提前惦记");
+        tabHead("规划", "倒数日 · 重要的日子，提前惦记", false);
+        content.addView(planSegment(14));
         java.util.List<JSONObject> list = Store.sortedCountdowns(root);
         if (list.isEmpty()) {
             content.addView(emptyCard(R.drawable.ic_calendar_add,
@@ -4999,7 +4845,8 @@ public class MainActivity extends Activity {
 
     private void renderLiterature(final JSONObject root) {
         final long now = System.currentTimeMillis();
-        subPageHead("哲思典故", "哲思 · 典故 · 古文 · 金句");
+        subPageHead(new String[]{"哲思", "典故", "古文", "金句"}[litSection],
+                "哲思 · 典故 · 古文 · 金句");
         String[] names = {"每日哲思", "典故成语", "古文精选", "名著金句"};
         LinearLayout seg = new LinearLayout(this);
         seg.setOrientation(LinearLayout.HORIZONTAL);
@@ -5336,7 +5183,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("习惯热力（本周打卡）"));
         if (habitTotal == 0) {
             content.addView(emptyCard(R.drawable.ic_check,
-                    "还没有习惯", "去侧边栏「习惯打卡」添加"));
+                    "还没有习惯", "去「专注」页的习惯打卡添加"));
         }
         for (int i = 0; i < habitTotal; i++) {
             JSONObject h = Store.habits(root).optJSONObject(i);
@@ -5350,7 +5197,7 @@ public class MainActivity extends Activity {
             content.addView(c3);
         }
         TextView foot = tv("本月支出 ¥" + fmtMoney(money[0]) + " · 收入 ¥"
-                + fmtMoney(money[1]) + "，详细账目在侧边栏「记账」。",
+                + fmtMoney(money[1]) + "，详细账目在「记录」页的记账。",
                 12.5f, MUTED, false);
         foot.setPadding(dp(4), dp(8), dp(4), 0);
         content.addView(foot);
@@ -5359,33 +5206,12 @@ public class MainActivity extends Activity {
     // ---------- 全部规划 ----------
 
     private void renderAll(final JSONObject root) {
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(0, dp(8), 0, dp(2));
-        FrameLayout back = new FrameLayout(this);
-        back.setBackground(ripple(rounded(CARD, dp(16), LINE), accentAlpha(0x14)));
-        back.setElevation(0);
-        TextView backGlyph = tv("‹", 24, INK, true);
-        backGlyph.setGravity(Gravity.CENTER);
-        backGlyph.setPadding(0, 0, 0, dp(3));
-        back.addView(backGlyph, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        feedback(back);
-        back.setContentDescription("返回今日");
-        back.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { switchTab(0); }
-        });
-        head.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView title = tv("全部规划", 25, INK, true);
-        title.setPadding(dp(14), 0, 0, 0);
-        head.addView(title, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        content.addView(head);
+        tabHead("规划", "全部规划 · 搜索、筛选所有规划", false);
+        content.addView(planSegment(4));
         final List<JSONObject> plans = Store.sortedPlans(root);
         TextView sub = tv(plans.isEmpty() ? "还没有规划"
                 : "共 " + plans.size() + " 条", 14, MUTED, false);
-        sub.setPadding(dp(56), 0, 0, dp(14));
+        sub.setPadding(dp(2), 0, 0, dp(14));
         content.addView(sub);
 
         // search field
@@ -6064,7 +5890,8 @@ public class MainActivity extends Activity {
     // ---------- 短时 ----------
 
     private void renderTimers(JSONObject root) {
-        subPageHead("快捷提醒", "喝水、活动、护眼这类短期活动，一键开始");
+        tabHead("规划", "快捷提醒 · 喝水、活动、护眼一键开始", false);
+        content.addView(planSegment(10));
 
         // 2x2 preset cards
         LinearLayout row1 = new LinearLayout(this);
@@ -6130,12 +5957,8 @@ public class MainActivity extends Activity {
         final long now = System.currentTimeMillis();
         final int weekStart = Store.weekStart(Store.settings(this)); // 1 Mon, 7 Sun
 
-        TextView title = tv("日历", 28, INK, true);
-        title.setPadding(dp(2), dp(10), 0, dp(2));
-        content.addView(title);
-        TextView sub = tv("左右滑动切换月份，点年月可快速跳转", 13.5f, MUTED, false);
-        sub.setPadding(dp(2), 0, 0, dp(16));
-        content.addView(sub);
+        tabHead("规划", "日历 · 左右滑动切换月份，点年月快速跳转", false);
+        content.addView(planSegment(1));
 
         // visible grid range: 6 weeks starting at week-start on/before the 1st
         Calendar firstOfMonth = (Calendar) displayedMonth.clone();
@@ -6790,12 +6613,9 @@ public class MainActivity extends Activity {
 
     private void renderSettings(final JSONObject root) {
         final JSONObject settings = Store.settings(root);
-        TextView title = tv("设置", 28, INK, true);
-        title.setPadding(dp(2), dp(10), 0, dp(2));
-        content.addView(title);
-        TextView sub = tv(Store.devUnlocked(settings) ? "开发者模式已开启：全部参数可自定义，改完即时生效" : "提醒、外观、权限与数据", 13.5f, MUTED, false);
-        sub.setPadding(dp(2), 0, 0, dp(6));
-        content.addView(sub);
+        subPageHead("设置", Store.devUnlocked(settings)
+                ? "开发者模式已开启：全部参数可自定义，改完即时生效"
+                : "提醒、外观、权限与数据");
 
         if (Store.devUnlocked(settings)) {
             LinearLayout devCard = new LinearLayout(this);
@@ -7204,7 +7024,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 3.2", new View.OnClickListener() {
+                "版本 3.3", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -7214,7 +7034,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v3.2", new View.OnClickListener() {
+                "v3.3", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -7222,7 +7042,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v3.2 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v3.3 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -8136,6 +7956,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v3.3", "布局彻底重做：砍掉侧边抽屉、四分区切换底栏、浮动药丸栏与中间大圆；改为固定底部五 Tab（今日/规划/专注/记录/全部，等宽贴底、永不变样）+ 右下角新建按钮（弹菜单选新建规划/快捷提醒/记账/随手记/倒数日/习惯）；「全部」页分组宫格+搜索承接所有功能，诗词/哲思/典故/古文/金句各自独立入口；规划页内分段切换规划/日历/提醒/倒数日；专注、记录为带实时摘要的聚合页；今日页去掉顶部模块页签，右上加设置齿轮。功能与数据全部保留。"},
                 {"v3.2", "设计审计修复：浅色次级文字、主题色按钮与状态标签对比度提升到无障碍标准（深色主按钮改亮色配深字）；小按钮触控区统一至少 48dp；动画统一曲线、退出更快，并跟随系统「移除动画」设置；开关/底栏/选项补读屏状态；数字改等宽不跳动。"},
                 {"v3.1", "今日英雄卡按参考卡重做：紧凑高度，顶部小字（下一件/进行中+时间）+右上白色小药丸（完成/新建），大标题一行不折行（字号随长度自适应），剩余时间大数字倒计时+右侧接下来两件事，底部时间轴改任务块（完成打勾/跳过灰/逾期红/下一件白块描边，块上标首字）+已过段斜纹+接下来事项标签+9/12/15/18/21刻度；浅青渐变加细线波纹纹理有层次；进行中/下一件/已完成/无安排四状态同一紧凑骨架。"},
                 {"v3.0", "侧边栏顶部固定五段「全部/规划/记录/文学/设置」真正生效：点分区只显示该组并同步切换底部栏，抽屉停留不关；点「全部」显示所有分组。今日英雄卡时间条重做：任务时间点标记（完成打勾/跳过灰/逾期红/下一件大圆环）+「现在」指示，无安排不空占。配色整体提亮，英雄卡浅青洗色+深字。新增 HANDOFF.md 交接文档。"},
@@ -8176,7 +7997,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[] lines = {
-                "点底部中间的 ＋ 新建规划，默认是当前时间 5 分钟后；重复可直接选每天、每 2–5 天、每周、每月，或点「自定义」设任意天数。",
+                "点右下角 ＋ 按钮新建规划（也可新建快捷提醒、记账、随手记等），默认是当前时间 5 分钟后；重复可直接选每天、每 2–5 天、每周、每月，或点「自定义」设任意天数。",
                 "日期和时间都是滑动选择：日期可快速跳到任意年月（2000–2100），时间上下滑动滚轮即可。",
                 "今日页先展示今天的待办，不足 5 条会用明天之后的安排补齐；今天超过 5 条则全部展示。完成/跳过的会保留在当天清单里，点它可以改状态。",
                 "App 在前台时提醒是顶部横幅，点 ✕ 关闭后 5 分钟再提醒；几个提醒撞在一起会排队，一个个处理。",
@@ -8184,7 +8005,7 @@ public class MainActivity extends Activity {
                 "设置「数据同步」可开启 GitHub 私有仓库同步（默认关）：填用户名、仓库、Token 后手动或自动同步，冲突时保留副本让你选。",
                 "到点弹窗并震动，需要你手动选「现在去做 / 晚点提醒我 / 今天跳过」；之后补做了也能回 App 改状态，统计会同步。",
                 "日历页左右滑动切换月份，点年月快速跳转到任意年份月份。",
-                "点左上角菜单按钮（或从屏幕左边缘右滑）打开侧边栏：今日规划、日历统计、全部规划、行为计时、健康、健身、学习、每日复盘、快捷提醒、设置都在里面。",
+                "底部五 Tab 固定不变：今日、规划、专注、记录、全部；所有功能在「全部」里分组陈列，也可搜索。",
                 "规划可同步到系统日历，也可分享到钉钉、微信。",
                 "桌面长按空白处添加「青悠记」小组件，看下一条规划。",
                 "今日页有概览摘要；所有记录都在本地并随备份一起导出。",
@@ -9590,7 +9411,6 @@ public class MainActivity extends Activity {
                     // plan invisible in 今天安排 until leaving the page.
                     if (currentTab != 0) previousTab = currentTab;
                     currentTab = 0;
-                    if (partition != 0) { partition = 0; rebuildNav(true); }
                     render();
                     if (pageScroll != null) pageScroll.smoothScrollTo(0, 0);
                 } else {
