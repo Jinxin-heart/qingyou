@@ -164,7 +164,8 @@ public class MainActivity extends Activity {
     private String moduleQuery = "";
     private final java.util.ArrayList<Integer> navStack = new java.util.ArrayList<>();
     private boolean navPop = false;
-    private boolean pendingScrollBottom = false;
+    private boolean pendingOpenForm = false; // FAB create -> open add sheet
+    private Dialog formDialog = null; // v4.0 edit/new form sheet
     private final LinearLayout[] tabViews = new LinearLayout[32];
     private final ImageView[] tabIcons = new ImageView[32];
     private final TextView[] tabLabels = new TextView[32];
@@ -525,7 +526,16 @@ public class MainActivity extends Activity {
         feedback(fabBtn);
         fabBtn.setContentDescription("新建");
         fabBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showCreateSheet(); }
+            @Override public void onClick(View v) {
+                // contextual create: module list pages open their own
+                // add sheet directly; roots open the create menu
+                if (currentTab == 6 || currentTab == 7 || currentTab == 11
+                        || currentTab == 13 || currentTab == 14
+                        || currentTab == 15) {
+                    pendingOpenForm = true;
+                    render();
+                } else showCreateSheet();
+            }
         });
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(56), dp(56));
         lp.gravity = Gravity.BOTTOM | Gravity.END;
@@ -592,8 +602,8 @@ public class MainActivity extends Activity {
                     dialog.dismiss();
                     if (act == 0) showPlanEditor(null);
                     else {
-                        if (act == 11 || act == 14 || act == 13)
-                            pendingScrollBottom = true;
+                        if (act == 11 || act == 14 || act == 13 || act == 15)
+                            pendingOpenForm = true;
                         switchTab(act);
                     }
                 }
@@ -654,7 +664,10 @@ public class MainActivity extends Activity {
         if (fabBtn != null) fabBtn.setVisibility(
                 (currentTab == 0 || currentTab == 4 || currentTab == 1
                         || currentTab == 10 || currentTab == 14
-                        || currentTab == 23 || currentTab == 24)
+                        || currentTab == 23 || currentTab == 24
+                        || currentTab == 6 || currentTab == 7
+                        || currentTab == 11 || currentTab == 13
+                        || currentTab == 15 || currentTab == 25)
                         ? View.VISIBLE : View.GONE);
         boolean tabChanged = currentTab != lastRenderedTab;
         if (!tabChanged && !firstRender) pageAnimDir = 0;
@@ -689,14 +702,6 @@ public class MainActivity extends Activity {
         else if (currentTab == 18 && Store.devUnlocked(Store.settings(root))) renderDevTools(root);
         else renderSettings(root);
         lastRenderedTab = currentTab;
-        if (pendingScrollBottom) {
-            pendingScrollBottom = false;
-            if (pageScroll != null) pageScroll.post(new Runnable() {
-                @Override public void run() {
-                    pageScroll.fullScroll(View.FOCUS_DOWN);
-                }
-            });
-        }
         if (monthAnimDir != 0 && content.getChildCount() > 0) {
             View card = content.getChildAt(0);
             card.setAlpha(0.25f);
@@ -1071,8 +1076,10 @@ public class MainActivity extends Activity {
         heroLp.setMargins(0, dp(12), 0, 0);
         heroWrap.setLayoutParams(heroLp);
         content.addView(heroWrap);
-        content.addView(poemCardToday(root, now));
-        content.addView(philoCardToday(root, now));
+        // v4.0 home order: hero -> schedule -> habits -> poem/philo ->
+        // overview -> quick reminders (action first, culture after)
+        View poemToday = poemCardToday(root, now);
+        View philoToday = philoCardToday(root, now);
 
         // ---- 今天安排 ----
         LinearLayout schedHead = new LinearLayout(this);
@@ -1177,6 +1184,8 @@ public class MainActivity extends Activity {
 
         addPinnedCountdown(root, now);
         addHabitRowToday(root, now);
+        content.addView(poemToday);
+        content.addView(philoToday);
         addWorkbenchOverview(root, progress, focus, now);
 
         content.addView(sectionTitle("快捷提醒"));
@@ -1369,7 +1378,7 @@ public class MainActivity extends Activity {
         }
 
         LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setOrientation(LinearLayout.VERTICAL);
         actions.setPadding(0, dp(10), dp(4), 0);
         actions.addView(bannerAction(lblDo, true, new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -1381,7 +1390,10 @@ public class MainActivity extends Activity {
                 afterBannerAction();
             }
         }));
-        actions.addView(bannerAction(lblSnooze + "·" + snoozeMin + "分", false,
+        LinearLayout bannerSub = new LinearLayout(this);
+        bannerSub.setOrientation(LinearLayout.HORIZONTAL);
+        bannerSub.setPadding(0, dp(8), 0, 0);
+        bannerSub.addView(bannerAction(lblSnooze + "·" + snoozeMin + "分", false,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         dequeueEntry(type, id);
@@ -1392,7 +1404,7 @@ public class MainActivity extends Activity {
                         afterBannerAction();
                     }
                 }));
-        actions.addView(bannerAction(lblSkip, false, new View.OnClickListener() {
+        bannerSub.addView(bannerAction(lblSkip, false, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dequeueEntry(type, id);
                 if ("test".equals(type)) Scheduler.cancelTest(MainActivity.this);
@@ -1402,6 +1414,7 @@ public class MainActivity extends Activity {
                 afterBannerAction();
             }
         }));
+        actions.addView(bannerSub);
         card.addView(actions);
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
@@ -1563,16 +1576,10 @@ public class MainActivity extends Activity {
                 float bandTop = dp(27), bandH = dp(26);
                 float bandBot = bandTop + bandH;
                 long startToday = Store.startOfDay(now);
-                float lo = 8f, hi = 22f;
-                for (JSONObject e : entries) {
-                    float hh = (e.optLong("due") - startToday) / 3600000f;
-                    if (hh >= 0 && hh <= 24) { lo = Math.min(lo, hh); hi = Math.max(hi, hh); }
-                }
+                // v4.0: full-day axis 0-24 (user kept this style, asked
+                // for the whole day instead of a cropped window)
                 float nowH = (now - startToday) / 3600000f;
-                lo = Math.max(0f, (float) Math.floor(Math.min(lo, nowH)));
-                hi = Math.min(24f, (float) Math.ceil(Math.max(hi, nowH)));
-                if (hi - lo < 6f) hi = Math.min(24f, lo + 6f);
-                final float rangeLo = lo, rangeHi = hi;
+                final float rangeLo = 0f, rangeHi = 24f;
                 java.util.function.Function<Float, Float> xOf = new java.util.function.Function<Float, Float>() {
                     @Override public Float apply(Float hour) {
                         float f = Math.max(0f, Math.min(1f,
@@ -1614,10 +1621,11 @@ public class MainActivity extends Activity {
                 tp.setTextSize(11f * getResources().getDisplayMetrics().scaledDensity
                         * fontScalePct / 100f);
                 tp.setTextAlign(Paint.Align.CENTER);
-                int firstTick = (int) Math.ceil(rangeLo / 3f) * 3;
-                for (int hh = firstTick; hh <= rangeHi; hh += 3) {
-                    canvas.drawText(String.valueOf(hh), xOf.apply((float) hh),
-                            bandBot + dp(16), tp);
+                for (int hh = 0; hh <= 24; hh += 6) {
+                    float tx = xOf.apply((float) hh);
+                    // keep edge labels inside the band
+                    tx = Math.max(pad + dp(6), Math.min(w - pad - dp(8), tx));
+                    canvas.drawText(String.valueOf(hh), tx, bandBot + dp(16), tp);
                 }
                 // task blocks
                 Paint block = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1683,7 +1691,7 @@ public class MainActivity extends Activity {
                 int labeled = 0;
                 float lastLabelX = -9999f;
                 for (JSONObject e : entries) {
-                    if (labeled >= 2) break;
+                    if (labeled >= 1) break;
                     if (!Store.ST_PENDING.equals(e.optString("status"))) continue;
                     float hh = (e.optLong("due") - startToday) / 3600000f;
                     if (hh < 0 || hh > 24) continue;
@@ -1884,7 +1892,69 @@ public class MainActivity extends Activity {
 
     private void saveAndRender(JSONObject root) {
         Store.save(this, root);
+        if (formDialog != null && formDialog.isShowing()) formDialog.dismiss();
         render();
+    }
+
+    /** v4.0: edit/new forms live in a bottom sheet, never resident on
+     *  the page (list-first module structure, Apple/Google pattern).
+     *  The page shows one clear add entry; editing opens the sheet. */
+    private void showFormSheet(String title, LinearLayout form) {
+        if (formDialog != null && formDialog.isShowing()) return;
+        final Dialog dialog = bottomSheet();
+        formDialog = dialog;
+        LinearLayout sheet = sheetLayout(dialog);
+        TextView t = tv(title, 20, INK, true);
+        t.setPadding(dp(2), 0, dp(2), dp(10));
+        sheet.addView(t);
+        form.setBackground(null);
+        form.setPadding(0, 0, 0, 0);
+        form.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        sheet.addView(form);
+        dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(android.content.DialogInterface d) {
+                if (formDialog == dialog) formDialog = null;
+                // closing without saving abandons the edit session so the
+                // sheet does not reopen on the next render
+                editWorkoutId = null; editExpenseId = null;
+                editHabitId = null; editCourseId = null; editCountdownId = null;
+                moneyDraftAmount = null; moneyDraftNote = null;
+            }
+        });
+        showSheet(dialog, sheet);
+    }
+
+    /** Add-entry button for a module page; auto-opens when editing. */
+    private View formEntry(final String label, final String sheetTitle,
+                           final LinearLayout form, boolean autoOpen) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        row.setMinimumHeight(dp(52));
+        row.setBackground(ripple(rounded(SOFT, dp(14), 0), accentAlpha(0x1A)));
+        ImageView iv = icon(R.drawable.ic_plus, TEAL_DEEP, 17);
+        row.addView(iv, new LinearLayout.LayoutParams(dp(17), dp(17)));
+        TextView t = tv(label, 15, TEAL_DEEP, true);
+        t.setPadding(dp(7), 0, 0, 0);
+        row.addView(t);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(2), 0, dp(14));
+        row.setLayoutParams(lp);
+        feedback(row);
+        row.setContentDescription(label);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showFormSheet(sheetTitle, form); }
+        });
+        if (autoOpen || pendingOpenForm) {
+            pendingOpenForm = false;
+            row.post(new Runnable() {
+                @Override public void run() { showFormSheet(sheetTitle, form); }
+            });
+        }
+        return row;
     }
 
     private void subPageHead(String title, String sub) {
@@ -1906,8 +1976,12 @@ public class MainActivity extends Activity {
         texts.setPadding(dp(4), 0, 0, 0);
         TextView t = tv(title, 28, INK, true);
         t.setPadding(0, 0, 0, 0);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(t);
         TextView s = tv(sub, 13, MUTED, false);
+        s.setSingleLine(true);
+        s.setEllipsize(android.text.TextUtils.TruncateAt.END);
         s.setPadding(0, dp(2), 0, 0);
         texts.addView(s);
         head.addView(texts, new LinearLayout.LayoutParams(0,
@@ -2193,6 +2267,21 @@ public class MainActivity extends Activity {
     }
 
     private LinearLayout btnRow(View... btns) {
+        // v4.0 anti-truncation: 3+ buttons in a row drop their icons so
+        // labels get the width (button text must never ellipsize)
+        if (btns.length > 2) {
+            for (View b : btns) {
+                if (b instanceof LinearLayout) {
+                    LinearLayout ll = (LinearLayout) b;
+                    if (ll.getChildCount() > 1
+                            && ll.getChildAt(0) instanceof ImageView) {
+                        ll.removeViewAt(0);
+                        if (ll.getChildAt(0) instanceof TextView)
+                            ll.getChildAt(0).setPadding(0, 0, 0, 0);
+                    }
+                }
+            }
+        }
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, dp(14), 0, 0);
@@ -2389,7 +2478,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 全部: every module visible, grouped grid + search (replaces drawer). */
+    /** 全部: every module visible, grouped list with live summaries + search. */
     private void renderAllModules(final JSONObject root) {
         long now = System.currentTimeMillis();
         tabHead("全部", "所有功能都在这里", true);
@@ -2407,8 +2496,6 @@ public class MainActivity extends Activity {
         content.addView(searchIn);
         Object[][] entries = moduleEntries(root, now);
         int lastGroup = -1;
-        LinearLayout gridRow = null;
-        int col = 0;
         for (Object[] e : entries) {
             String name = (String) e[2];
             if (!moduleQuery.isEmpty() && !name.contains(moduleQuery)
@@ -2416,49 +2503,12 @@ public class MainActivity extends Activity {
                     && !MODULE_GROUPS[(Integer) e[0]].contains(moduleQuery)) continue;
             int group = (Integer) e[0];
             if (group != lastGroup) {
-                padGridRow(gridRow, col);
                 content.addView(sectionTitle(MODULE_GROUPS[group]));
-                lastGroup = group; gridRow = null; col = 0;
+                lastGroup = group;
             }
-            if (gridRow == null || col == 4) {
-                gridRow = new LinearLayout(this);
-                gridRow.setOrientation(LinearLayout.HORIZONTAL);
-                content.addView(gridRow);
-                col = 0;
-            }
-            final int tab = (Integer) e[4];
-            LinearLayout cell = new LinearLayout(this);
-            cell.setOrientation(LinearLayout.VERTICAL);
-            cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            cell.setPadding(0, dp(12), 0, dp(12));
-            cell.setMinimumHeight(dp(84));
-            cell.setBackground(ripple(rounded(CARD, dp(14), LINE), accentAlpha(0x1A)));
-            FrameLayout iconWrap = new FrameLayout(this);
-            iconWrap.setBackground(rounded(darkenForContrast(
-                    moduleIconColor(tab), Color.WHITE, 3.1), dp(9), 0));
-            ImageView iv = icon((Integer) e[1], Color.WHITE, 18);
-            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(18), dp(18));
-            ivLp.gravity = Gravity.CENTER;
-            iconWrap.addView(iv, ivLp);
-            cell.addView(iconWrap, new LinearLayout.LayoutParams(dp(34), dp(34)));
-            TextView nm = tv(name, 12.5f, INK, false);
-            nm.setGravity(Gravity.CENTER);
-            nm.setPadding(0, dp(7), 0, 0);
-            nm.setMaxLines(1);
-            cell.addView(nm);
-            LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            cellLp.setMargins(col == 0 ? 0 : dp(8), 0, 0, dp(8));
-            cell.setLayoutParams(cellLp);
-            feedback(cell);
-            cell.setContentDescription(name);
-            cell.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { openModule(tab); }
-            });
-            gridRow.addView(cell);
-            col++;
+            content.addView(moduleRow((Integer) e[1], name, (String) e[3],
+                    (Integer) e[4], (Boolean) e[5]));
         }
-        padGridRow(gridRow, col);
         if (lastGroup == -1) {
             content.addView(emptyCard(R.drawable.ic_search,
                     "没找到这个功能", "换个关键词试试"));
@@ -2736,7 +2786,8 @@ public class MainActivity extends Activity {
                         saveAndRender(root);
                     }
                 })));
-        content.addView(form);
+        content.addView(formEntry("记录一次训练",
+                editing == null ? "记录一次训练" : "编辑训练", form, editing != null));
 
         content.addView(sectionTitle("训练历史"));
         JSONArray arr = Store.workouts(root);
@@ -2826,7 +2877,7 @@ public class MainActivity extends Activity {
         JSONArray arr = Store.courses(root);
         if (arr.length() == 0) {
             content.addView(emptyCard(R.drawable.ic_list,
-                    "还没有课程或目标", "在下面添加，如「高数 12 章」"));
+                    "还没有课程或目标", "点「添加课程 / 目标」，如「高数 12 章」"));
         }
         for (int i = 0; i < arr.length(); i++) {
             final JSONObject c = arr.optJSONObject(i);
@@ -2940,7 +2991,6 @@ public class MainActivity extends Activity {
         final EditText totalIn = numInput("例如 12",
                 editingCourse != null ? String.valueOf(Math.max(1, editingCourse.optInt("total"))) : "", false);
         form.addView(totalIn);
-        if (editingCourse != null) scrollFormIntoView(form);
         form.addView(btnRow(pillButton(R.drawable.ic_plus,
                 editingCourse != null ? "保存修改" : "添加", true,
                 new View.OnClickListener() {
@@ -2971,7 +3021,9 @@ public class MainActivity extends Activity {
                         saveAndRender(root);
                     }
                 })));
-        content.addView(form);
+        content.addView(formEntry("添加课程 / 目标",
+                editingCourse != null ? "编辑课程 / 目标" : "添加课程 / 目标",
+                form, editingCourse != null));
     }
 
     private void adjustCourse(JSONObject root, JSONObject c, int delta) {
@@ -2996,7 +3048,7 @@ public class MainActivity extends Activity {
         final TextView[] moodChips = new TextView[moods.length];
         for (int i = 0; i < moods.length; i++) {
             final int idx = i;
-            moodChips[i] = selectChip(moods[i], moods[i].equals(picked[0]));
+            moodChips[i] = selectChip(moods[i].substring(moods[i].indexOf(' ') + 1), moods[i].equals(picked[0]));
             moodChips[i].setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     picked[0] = moods[idx];
@@ -3679,7 +3731,7 @@ public class MainActivity extends Activity {
                 super.onDraw(canvas);
                 float w = getWidth();
                 int cols = heatmapWeeks;
-                float cell = Math.min(dp(17), w / cols);
+                float cell = Math.min(dp(13), (w - (cols - 1) * dp(3)) / cols);
                 float gap = dp(3);
                 Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
                 for (int col = 0; col < cols; col++) {
@@ -3698,7 +3750,7 @@ public class MainActivity extends Activity {
             }
         };
         v.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(7 * 20)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(7 * 16)));
         return v;
     }
 
@@ -3708,7 +3760,7 @@ public class MainActivity extends Activity {
         JSONArray a = Store.habits(root);
         if (a.length() == 0) {
             content.addView(emptyCard(R.drawable.ic_check,
-                    "还没有习惯", "在下面添加第一个，比如早睡、背单词、练字"));
+                    "还没有习惯", "点「添加习惯」开始，比如早睡、背单词、练字"));
         }
         for (int i = 0; i < a.length(); i++) {
             final JSONObject h = a.optJSONObject(i);
@@ -3726,10 +3778,14 @@ public class MainActivity extends Activity {
             texts.setOrientation(LinearLayout.VERTICAL);
             TextView t = tv(h.optString("title"), 17, INK, true);
             t.setPadding(0, 0, 0, 0);
+            t.setSingleLine(true);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
             texts.addView(t);
             TextView s = tv("连续 " + Store.habitStreak(h, now) + " 天 · 本周 "
-                    + weekDone + "/" + weekly + " · 近30天完成率 "
+                    + weekDone + "/" + weekly + " · 30天 "
                     + Store.habitRate30(h, now) + "%", 12.5f, MUTED, false);
+            s.setSingleLine(true);
+            s.setEllipsize(android.text.TextUtils.TruncateAt.END);
             s.setPadding(0, dp(3), 0, 0);
             texts.addView(s);
             head.addView(texts, new LinearLayout.LayoutParams(0,
@@ -3738,7 +3794,7 @@ public class MainActivity extends Activity {
                     checked ? TEAL_DEEP : ON_ACCENT, true);
             checkBtn.setGravity(Gravity.CENTER);
             checkBtn.setMinHeight(dp(48));
-            checkBtn.setPadding(dp(18), dp(11), dp(18), dp(11));
+            checkBtn.setPadding(dp(14), dp(11), dp(14), dp(11));
             checkBtn.setBackground(ripple(checked ? rounded(SOFT, dp(22), 0)
                     : rounded(ACCENT_FILL, dp(16), 0), 0x33FFFFFF));
             feedback(checkBtn);
@@ -3752,7 +3808,7 @@ public class MainActivity extends Activity {
             head.addView(checkBtn);
             card.addView(head);
             TextView heatLabel = tv("最近 " + heatmapWeeks + " 周", 12, FAINT, true);
-            heatLabel.setPadding(0, dp(14), 0, dp(7));
+            heatLabel.setPadding(0, dp(12), 0, dp(6));
             card.addView(heatLabel);
             card.addView(heatmapView(h, now));
             card.addView(btnRow(
@@ -3763,7 +3819,7 @@ public class MainActivity extends Activity {
                                     render();
                                 }
                             }),
-                    pillButton(R.drawable.ic_bell, "建提醒规划", false,
+                    pillButton(R.drawable.ic_bell, "提醒", false,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) {
                                     Calendar c = Calendar.getInstance();
@@ -3799,7 +3855,6 @@ public class MainActivity extends Activity {
         final EditText weeklyIn = numInput("7",
                 editingHabit != null ? String.valueOf(editingHabit.optInt("weeklyTarget", 7)) : "7", false);
         form.addView(weeklyIn);
-        if (editingHabit != null) scrollFormIntoView(form);
         form.addView(btnRow(pillButton(R.drawable.ic_plus,
                 editingHabit != null ? "保存修改" : "添加习惯", true,
                 new View.OnClickListener() {
@@ -3829,7 +3884,9 @@ public class MainActivity extends Activity {
                         saveAndRender(root);
                     }
                 })));
-        content.addView(form);
+        content.addView(formEntry("添加习惯",
+                editingHabit != null ? "编辑习惯" : "新习惯",
+                form, editingHabit != null));
     }
 
     // ----- 番茄专注 -----
@@ -4151,16 +4208,16 @@ public class MainActivity extends Activity {
         final TextView inChip = selectChip("收入", expenseIncomeMode);
         outChip.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                moneyDraftAmount = amountIn.getText().toString();
-                moneyDraftNote = noteIn.getText().toString();
-                expenseIncomeMode = false; render();
+                expenseIncomeMode = false;
+                styleSelectChip(outChip, true);
+                styleSelectChip(inChip, false);
             }
         });
         inChip.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                moneyDraftAmount = amountIn.getText().toString();
-                moneyDraftNote = noteIn.getText().toString();
-                expenseIncomeMode = true; render();
+                expenseIncomeMode = true;
+                styleSelectChip(outChip, false);
+                styleSelectChip(inChip, true);
             }
         });
         kindRow.addView(outChip, chipLp());
@@ -4171,14 +4228,16 @@ public class MainActivity extends Activity {
         form.addView(formLabel("分类"));
         LinearLayout catRow1 = chipRow();
         LinearLayout catRow2 = chipRow();
+        final java.util.List<TextView> catChips = new java.util.ArrayList<>();
         for (int i = 0; i < Store.EXPENSE_CATEGORIES.length; i++) {
             final String cat = Store.EXPENSE_CATEGORIES[i];
-            TextView chip = selectChip(cat, cat.equals(expenseCategory));
+            final TextView chip = selectChip(cat, cat.equals(expenseCategory));
+            catChips.add(chip);
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    moneyDraftAmount = amountIn.getText().toString();
-                    moneyDraftNote = noteIn.getText().toString();
-                    expenseCategory = cat; render();
+                    expenseCategory = cat;
+                    for (TextView c2 : catChips)
+                        styleSelectChip(c2, c2 == chip);
                 }
             });
             (i < 4 ? catRow1 : catRow2).addView(chip, chipLp());
@@ -4226,12 +4285,13 @@ public class MainActivity extends Activity {
                         saveAndRender(root);
                     }
                 })));
-        content.addView(form);
+        content.addView(formEntry("记一笔",
+                editing == null ? "记一笔" : "编辑这笔", form, editing != null));
         content.addView(sectionTitle("最近记录"));
         JSONArray arr = Store.expenses(root);
         if (arr.length() == 0) {
             content.addView(emptyCard(R.drawable.ic_list,
-                    "还没有账目", "在上面记第一笔"));
+                    "还没有账目", "点「记一笔」记下第一笔"));
         }
         int shown = 0;
         for (int i = arr.length() - 1; i >= 0 && shown < 60; i--) {
@@ -4301,7 +4361,7 @@ public class MainActivity extends Activity {
         java.util.List<JSONObject> list = Store.sortedCountdowns(root);
         if (list.isEmpty()) {
             content.addView(emptyCard(R.drawable.ic_calendar_add,
-                    "还没有倒数日", "在下面添加生日、考试、纪念日"));
+                    "还没有倒数日", "点「添加倒数日」，记下生日、考试、纪念日"));
         }
         for (final JSONObject o : list) {
             long d = Store.countdownDays(o, now);
@@ -4328,7 +4388,7 @@ public class MainActivity extends Activity {
             card.addView(row);
             card.addView(btnRow(
                     pillButton(R.drawable.ic_check,
-                            o.optBoolean("pinned") ? "取消置顶" : "置顶到今日", false,
+                            o.optBoolean("pinned") ? "取消置顶" : "置顶", false,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) {
                                     try {
@@ -4351,7 +4411,7 @@ public class MainActivity extends Activity {
                                     render();
                                 }
                             }),
-                    pillButton(R.drawable.ic_bell, "提前提醒", false,
+                    pillButton(R.drawable.ic_bell, "提醒", false,
                             new View.OnClickListener() {
                                 @Override public void onClick(View v) {
                                     long due = o.optLong("date") - 24L * 3600 * 1000
@@ -4407,7 +4467,6 @@ public class MainActivity extends Activity {
         final boolean[] yearly = {editingCd != null && editingCd.optBoolean("yearly")};
         LinearLayout optRow = chipRow();
         final TextView yearlyChip = selectChip("每年重复", yearly[0]);
-        if (editingCd != null) scrollFormIntoView(form);
         yearlyChip.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 yearly[0] = !yearly[0];
@@ -4447,7 +4506,9 @@ public class MainActivity extends Activity {
                         saveAndRender(root);
                     }
                 })));
-        content.addView(form);
+        content.addView(formEntry("添加倒数日",
+                editingCd != null ? "编辑倒数日" : "新倒数日",
+                form, editingCd != null));
     }
 
     // ----- 随手记 / 想法暂存 -----
@@ -4483,7 +4544,7 @@ public class MainActivity extends Activity {
                         saveAndRender(root);
                     }
                 })));
-        content.addView(form);
+        final View noteEntry = formEntry("记一个想法", "记一个想法", form, false);
         final EditText searchIn = textInput("搜索想法…", noteQuery);
         searchIn.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -4504,6 +4565,7 @@ public class MainActivity extends Activity {
         });
         content.addView(searchIn);
         content.addView(spacer(12));
+        content.addView(noteEntry);
         JSONArray arr = Store.notes(root);
         int shown = 0;
         for (int i = arr.length() - 1; i >= 0; i--) {
@@ -4763,17 +4825,19 @@ public class MainActivity extends Activity {
             catRow.addView(chip, chipLp());
         }
         content.addView(catRow);
-        LinearLayout themeRow = chipRow();
         String[] themes = {"", "山水", "送别", "思乡", "边塞", "咏物", "抒怀"};
-        for (String t : themes) {
-            final String th = t;
-            TextView chip = selectChip(t.isEmpty() ? "全主题" : t, poemTheme.equals(t));
+        LinearLayout themeRow = chipRow();
+        LinearLayout themeRow2 = chipRow();
+        for (int ti = 0; ti < themes.length; ti++) {
+            final String th = themes[ti];
+            TextView chip = selectChip(th.isEmpty() ? "全主题" : th, poemTheme.equals(th));
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { poemTheme = th; render(); }
             });
-            themeRow.addView(chip, chipLp());
+            (ti < 4 ? themeRow : themeRow2).addView(chip, chipLp());
         }
         content.addView(themeRow);
+        content.addView(themeRow2);
         final EditText searchIn = textInput("搜一句诗 / 片段 / 标题 / 作者…", poemQuery);
         searchIn.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -5955,9 +6019,11 @@ public class MainActivity extends Activity {
                         }
                     }));
         }
-        View gap3 = new View(this);
-        actions.addView(gap3, new LinearLayout.LayoutParams(dp(10), 1));
-        actions.addView(pillButton(0, "取消", false, new View.OnClickListener() {
+        card.addView(actions);
+        LinearLayout cancelRow = new LinearLayout(this);
+        cancelRow.setOrientation(LinearLayout.HORIZONTAL);
+        cancelRow.setPadding(0, dp(8), 0, 0);
+        cancelRow.addView(pillButton(0, "取消这个提醒", false, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 final JSONObject root = Store.load(MainActivity.this);
                 deleteWithUndo(root, Store.timers(root), t, new Runnable() {
@@ -5972,7 +6038,7 @@ public class MainActivity extends Activity {
                 });
             }
         }));
-        card.addView(actions);
+        card.addView(cancelRow);
         feedback(card);
         card.setContentDescription(t.optString("title") + "，修改状态");
         card.setOnClickListener(new View.OnClickListener() {
@@ -6785,6 +6851,8 @@ public class MainActivity extends Activity {
         card.setElevation(0);
         TextView v = tv(value, 20, TEAL_DEEP, true);
         v.setGravity(Gravity.CENTER);
+        v.setSingleLine(true);
+        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
         v.setPadding(0, 0, 0, 0);
         card.addView(v);
         TextView l = tv(label, 12, MUTED, false);
@@ -7287,7 +7355,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 3.5", new View.OnClickListener() {
+                "版本 4.0", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -7297,7 +7365,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v3.5", new View.OnClickListener() {
+                "v4.0", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -7305,7 +7373,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v3.5 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v4.0 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -8220,6 +8288,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v4.0", "完全重构：功能全保留，模块页统一列表优先——健身/学习/习惯/记账/倒数日/随手记的编辑表单不再常驻页面，改为点「添加」或点记录弹出编辑面板；习惯卡热力图缩小、标题统计不再挤、按钮不再截断（三个以上按钮自动去图标让出文字宽度，长文案缩短）；英雄卡时间轴改为全天 0–24（刻度 0/6/12/18/24，任务块/已过斜纹/现在指示保留）；首页顺序改为先行动后阅读（英雄卡→今天安排→今日习惯→诗词哲思→概览→快捷提醒）；「全部」页宫格改分组列表带实时摘要；右下角新建按钮在各模块页直接打开本页新建。本地数据保留覆盖升级。"},
                 {"v3.5", "点击规范全站统一：主体点进详情、勾选/按钮独立热区。今日习惯点圆圈打卡、点其他地方进习惯页；今日安排已完成行点圆圈/状态改状态、点主体看规划；规划卡子任务圆圈勾选、主体看详情；健身/学习/记账/倒数日/习惯/计时记录卡点主体直接编辑，复盘/随手记点主体看详情，按钮各管各的互不干扰。"},
                 {"v3.4", "今日页去掉两列大空卡概览，改紧凑分组列表（一行一个：小图标+名称+实时摘要）；点＋号的新建面板改现代宫格（小图标块+名称，错峰入场）；全站同类旧布局收紧：统计卡、空状态、聚合行、面板选项行统一小图标块样式。"},
                 {"v3.3", "布局彻底重做：砍掉侧边抽屉、四分区切换底栏、浮动药丸栏与中间大圆；改为固定底部五 Tab（今日/规划/专注/记录/全部，等宽贴底、永不变样）+ 右下角新建按钮（弹菜单选新建规划/快捷提醒/记账/随手记/倒数日/习惯）；「全部」页分组宫格+搜索承接所有功能，诗词/哲思/典故/古文/金句各自独立入口；规划页内分段切换规划/日历/提醒/倒数日；专注、记录为带实时摘要的聚合页；今日页去掉顶部模块页签，右上加设置齿轮。功能与数据全部保留。"},
@@ -9443,7 +9512,7 @@ public class MainActivity extends Activity {
         refreshRepeatRef[0].run();
 
         card2.addView(formDivider());
-        card2.addView(formLabel("提前提醒"));
+        card2.addView(formLabel("提醒"));
         final String[] advanceLabels = {"不提前", "5 分钟", "10 分钟", "30 分钟", "1 小时"};
         final int[] advanceValues = {0, 5, 10, 30, 60};
         LinearLayout advanceRow = chipRow();
@@ -11415,7 +11484,7 @@ public class MainActivity extends Activity {
     private TextView sectionTitle(String text) {
         // iOS grouped-list section header: Footnote, secondary label
         TextView t = tv(text, 13, MUTED, false);
-        t.setPadding(dp(16), dp(24), 0, dp(8));
+        t.setPadding(dp(2), dp(24), 0, dp(8));
         return t;
     }
 
@@ -11481,7 +11550,7 @@ public class MainActivity extends Activity {
         LinearLayout btn = new LinearLayout(this);
         btn.setOrientation(LinearLayout.HORIZONTAL);
         btn.setGravity(Gravity.CENTER);
-        btn.setPadding(dp(8), 0, dp(8), 0);
+        btn.setPadding(dp(5), 0, dp(5), 0);
         if (primary) {
             btn.setBackground(ripple(rounded(ACCENT_FILL, dp(12), 0), 0x33FFFFFF));
             btn.setElevation(0);
@@ -11492,7 +11561,7 @@ public class MainActivity extends Activity {
             ImageView iv = icon(iconRes, primary ? ON_ACCENT : TEAL_DEEP, 15);
             btn.addView(iv, new LinearLayout.LayoutParams(dp(15), dp(15)));
         }
-        TextView t = tv(text, 14, primary ? ON_ACCENT : TEAL_DEEP, true);
+        TextView t = tv(text, 13.5f, primary ? ON_ACCENT : TEAL_DEEP, true);
         t.setPadding(iconRes != 0 ? dp(5) : 0, 0, 0, 0);
         t.setSingleLine(true);
         t.setMaxLines(1);
@@ -11570,7 +11639,8 @@ public class MainActivity extends Activity {
         TextView chip = tv(text, 14, INK, false);
         chip.setGravity(Gravity.CENTER);
         chip.setSingleLine(true);
-        chip.setPadding(dp(6), dp(10), dp(6), dp(10));
+        chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        chip.setPadding(dp(4), dp(10), dp(4), dp(10));
         chip.setMinHeight(dp(48));
         styleSelectChip(chip, selected);
         feedback(chip);
