@@ -13,20 +13,12 @@ fi
 ANDROID_HOME="${ANDROID_HOME:-$HOME/workspace/.tools/android-sdk}"
 BT="$ANDROID_HOME/build-tools/34.0.0"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
-OUT_DIR="${OUT_DIR:-$HOME/workspace/your_files/qingyouji}"
-FLAVOR="${FLAVOR:-normal}"
-if [ "$FLAVOR" = "dev" ]; then
-  PKG="com.jin.qingyouji.dev"
-  APP_LABEL="青悠记"
-  APK="$OUT_DIR/青悠记-开发者版.apk"
-  DEV_FLAG=true
-else
-  PKG="com.jin.qingyouji"
-  APP_LABEL="青悠记"
-  APK="$OUT_DIR/青悠记.apk"
-  DEV_FLAG=false
-fi
-BUILD="build-$FLAVOR"
+# Single version since v2.3 (developer features are a hidden in-app mode).
+OUT_DIR="${OUT_DIR:-$PWD/build/staging}"
+PKG="com.jin.qingyouji"
+APP_LABEL="青悠记"
+APK="$OUT_DIR/青悠记.apk"
+BUILD="build"
 KEYSTORE=qingyouji.keystore
 KS_PASS="${KS_PASS:-$(cat .ks-pass 2>/dev/null || true)}"
 if [ -z "$KS_PASS" ]; then echo "Set KS_PASS env or create .ks-pass (never commit it)"; exit 1; fi
@@ -40,8 +32,7 @@ sed -e "s/package=\"com.jin.qingyouji\"/package=\"$PKG\"/" \
 cat > "$BUILD/gen/com/jin/qingyouji/BuildConfig.java" <<EOF
 package com.jin.qingyouji;
 public final class BuildConfig {
-    public static final boolean DEV = $DEV_FLAG;
-    public static final String VERSION = "2.2";
+    public static final String VERSION = "2.3";
 }
 EOF
 
@@ -57,8 +48,8 @@ echo "== aapt2 link =="
   --java "$BUILD/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 13 \
-  --version-name 2.2 \
+  --version-code 14 \
+  --version-name 2.3 \
   "$BUILD/compiled/res.zip"
 
 echo "== javac =="

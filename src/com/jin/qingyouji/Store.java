@@ -175,6 +175,11 @@ public final class Store {
     }
 
     public static boolean soundOn(JSONObject s) { return setBool(s, "sound", true); }
+    /** Hidden developer mode (v2.3): unlocked by tapping the version
+     *  number 7 times in Settings; persisted in settings. */
+    public static boolean devUnlocked(JSONObject s) {
+        return s != null && s.optBoolean("devUnlocked", false);
+    }
     public static boolean vibrateOn(JSONObject s) { return setBool(s, "vibrate", true); }
     public static boolean popupOn(JSONObject s) { return setBool(s, "popup", true); }
     /** Default snooze interval for NEW tasks (each task can override). */

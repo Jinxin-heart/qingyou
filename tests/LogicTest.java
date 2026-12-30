@@ -283,6 +283,13 @@ public class LogicTest {
                         .equals(Store.contentHash(Store.canonicalJson(canon2))));
         check("dataHash excludes queue", Store.dataHash(qr)
                 .equals(Store.dataHash(new JSONObject())));
+        // hidden developer mode (v2.3): default locked, unlock persists in settings
+        check("dev locked by default", !Store.devUnlocked(new JSONObject()));
+        check("dev locked null settings", !Store.devUnlocked(null));
+        check("dev unlocked when set",
+                Store.devUnlocked(new JSONObject().put("devUnlocked", true)));
+        check("dev relocked when cleared",
+                !Store.devUnlocked(new JSONObject().put("devUnlocked", false)));
         System.out.println("RESULT pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);
     }

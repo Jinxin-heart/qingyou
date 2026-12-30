@@ -131,7 +131,9 @@ public class MainActivity extends Activity {
     private FrameLayout centerCircle;
     private ImageView centerIcon;
     private TextView centerLabel;
-    private int currentTab = 0; // 0 today,1 calendar,3 settings,4 all,5 health,6 gym,7 study,8 diary,9 focus,10 short,11 habits,12 pomodoro,13 money,14 countdown,15 notes,16 weekly
+    private int currentTab = 0;
+    private int devTapCount = 0;
+    private long devTapLastAt = 0; // 0 today,1 calendar,3 settings,4 all,5 health,6 gym,7 study,8 diary,9 focus,10 short,11 habits,12 pomodoro,13 money,14 countdown,15 notes,16 weekly
     private boolean showCompletedToday = false;
     private String allQuery = "";
     private String allCategory = "全部";
@@ -552,8 +554,8 @@ public class MainActivity extends Activity {
         else if (currentTab == 14) renderCountdowns(root);
         else if (currentTab == 15) renderNotes(root);
         else if (currentTab == 16) renderWeekly(root);
-        else if (currentTab == 17 && BuildConfig.DEV) renderDevParams(root);
-        else if (currentTab == 18 && BuildConfig.DEV) renderDevTools(root);
+        else if (currentTab == 17 && Store.devUnlocked(Store.settings(root))) renderDevParams(root);
+        else if (currentTab == 18 && Store.devUnlocked(Store.settings(root))) renderDevTools(root);
         else renderSettings(root);
         lastRenderedTab = currentTab;
         if (monthAnimDir != 0 && content.getChildCount() > 0) {
@@ -5426,16 +5428,39 @@ public class MainActivity extends Activity {
         Scheduler.ensureChannel(this);
     }
 
+    /** Hidden developer-mode unlock: tap the version number 7 times
+     *  (like Android developer options). State persists in settings. */
+    private void onVersionTap() {
+        JSONObject settings = Store.settings(Store.load(this));
+        if (Store.devUnlocked(settings)) {
+            toast("开发者模式已开启");
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - devTapLastAt > 2000) devTapCount = 0;
+        devTapLastAt = now;
+        devTapCount++;
+        int remaining = 7 - devTapCount;
+        if (remaining <= 0) {
+            devTapCount = 0;
+            saveSetting("devUnlocked", true);
+            toast("开发者模式已开启");
+            render();
+        } else if (remaining <= 4) {
+            toast("再点 " + remaining + " 次开启开发者模式");
+        }
+    }
+
     private void renderSettings(final JSONObject root) {
         final JSONObject settings = Store.settings(root);
         TextView title = tv("设置", 28, INK, true);
         title.setPadding(dp(2), dp(10), 0, dp(2));
         content.addView(title);
-        TextView sub = tv(BuildConfig.DEV ? "开发者版：全部参数可自定义，改完即时生效" : "提醒、外观、权限与数据", 13.5f, MUTED, false);
+        TextView sub = tv(Store.devUnlocked(settings) ? "开发者模式已开启：全部参数可自定义，改完即时生效" : "提醒、外观、权限与数据", 13.5f, MUTED, false);
         sub.setPadding(dp(2), 0, 0, dp(6));
         content.addView(sub);
 
-        if (BuildConfig.DEV) {
+        if (Store.devUnlocked(settings)) {
             LinearLayout devCard = new LinearLayout(this);
             devCard.setOrientation(LinearLayout.VERTICAL);
             devCard.setPadding(dp(18), dp(16), dp(18), dp(16));
@@ -5834,7 +5859,9 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 2.2" + (BuildConfig.DEV ? " · 开发者版" : ""), null));
+                "版本 2.3", new View.OnClickListener() {
+                    @Override public void onClick(View v) { onVersionTap(); }
+                }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_info, 0xFF6E8380, "使用说明",
                 "", new View.OnClickListener() {
@@ -5842,7 +5869,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v2.2", new View.OnClickListener() {
+                "v2.3", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -5850,9 +5877,12 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v2.2 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v2.3 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
-        version.setPadding(0, dp(18), 0, 0);
+        version.setPadding(0, dp(18), 0, dp(12));
+        version.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onVersionTap(); }
+        });
         content.addView(version);
     }
 
@@ -6239,6 +6269,16 @@ public class MainActivity extends Activity {
         g7.addView(valueRow(R.drawable.ic_settings, 0xFFD97A16, "恢复全部参数默认",
                 "不动数据", new View.OnClickListener() {
                     @Override public void onClick(View v) { restoreParamDefaults(); }
+                }));
+        g7.addView(rowDivider());
+        g7.addView(valueRow(R.drawable.ic_shield, RED, "关闭开发者模式",
+                "隐藏入口", new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        saveSetting("devUnlocked", false);
+                        devTapCount = 0;
+                        toast("开发者模式已关闭");
+                        switchTab(3);
+                    }
                 }));
         content.addView(g7);
     }
@@ -6745,6 +6785,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v2.3", "合并为单一版本，不再分普通版/开发者版；开发者参数中心与开发者工具改为隐藏入口：在设置「关于」里连点版本号 7 次开启开发者模式，入口出现在设置顶部，可在开发者工具里关闭。参数与数据全部保留。"},
                 {"v2.2", "今日安排完成/跳过保留显示（打勾灰显）；修复新建仅一次规划不显示；行为计时加「记一次」打点，取消需确认且记录保留；开发者版应用名统一为青悠记，设置顶部参数中心/开发者工具入口卡；英雄卡美工重做；前台提醒改顶部可关闭横幅，多个提醒排队逐条处理；新增 GitHub 私有仓库同步（默认关闭，Token 不进备份，冲突保留副本让你选）。"},
                 {"v2.1", "提醒按钮改名：现在去做 / 晚点提醒我 / 今天跳过，状态统一为已完成/已跳过/待处理；修复新建规划保存后立即在今日安排显示，周日期条原地切换那一天的安排（不跳日历）；新增开发者版（与普通版同名青悠记、包名不同可共存）：设置参数中心开放全部可调值（晚点/提前间隔、番茄、健康目标、字体/动画、热力图周数等）与按钮文案自定义、数据占用/重置模块等开发者选项。普通版设置保持简洁、参数用默认值。"},
                 {"v2.0", "参考多款个人工作台/Life OS 工具新增六个独立模块（侧边栏进入）：习惯打卡（连续天数+12周热力图）、番茄专注（专注/休息自动轮换，记入行为统计）、记账（分类/月预算/收支汇总）、倒数日（可置顶到今日）、快速记录（想法暂存转规划）、周复盘（本周洞察汇总）。灵感来源：karim-coder/life-os、lifeos-app/lifeos、NeumanOS、SELF_OS、CountdownTodo、TodoFlow 等开源项目（仅借鉴功能思路，未使用其代码）。"},

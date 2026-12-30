@@ -41,6 +41,8 @@
 
 要求 Android 8.0（API 26）及以上。更新版本直接覆盖安装，数据保留。
 
+自 v2.3 起只有一个版本（不再分普通版/开发者版）；高级参数与开发者工具默认隐藏，开启方式见更新记录。
+
 ## 从源码构建
 
 环境：JDK 17 + Android SDK（platform 34、build-tools 34.0.0），无 Gradle。
@@ -53,7 +55,7 @@
 自己构建请生成自己的 keystore，并把密码放在本地 `.ks-pass` 或 `KS_PASS` 环境变量
 （切勿提交）。图标由 `tools/make_icon.py` 生成。
 
-逻辑测试（重复周期、今日清单、提醒队列、计时打点、同步冲突判定等，108 项）：
+逻辑测试（重复周期、今日清单、提醒队列、计时打点、同步冲突判定等，112 项）：
 
 ```bash
 javac -cp tests/json.jar -d tests/classes $(find tests/stubs -name '*.java') \
