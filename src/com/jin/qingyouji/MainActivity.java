@@ -116,10 +116,10 @@ public class MainActivity extends Activity {
     private int lastRenderedTab = -1;
     private boolean firstRender = true;
     private TextView headerDate;
-    private final LinearLayout[] tabViews = new LinearLayout[24];
-    private final ImageView[] tabIcons = new ImageView[24];
-    private final TextView[] tabLabels = new TextView[24];
-    private final FrameLayout[] tabPills = new FrameLayout[24];
+    private final LinearLayout[] tabViews = new LinearLayout[32];
+    private final ImageView[] tabIcons = new ImageView[32];
+    private final TextView[] tabLabels = new TextView[32];
+    private final FrameLayout[] tabPills = new FrameLayout[32];
     private View drawerScrim;
     private LinearLayout drawerPanel;
     private ScrollView drawerScroll;
@@ -133,6 +133,12 @@ public class MainActivity extends Activity {
     private TextView centerLabel;
     private int currentTab = 0;
     private int partition = 0; // 0规划 1记录 2文学 3工具
+    // v2.6 full-page detail state (tab 21 poem, 22 literature)
+    private String[] detailPoem = null;
+    private String detailLitKind = null;
+    private String detailLitRaw = null;
+    private int detailReturnTab = 19;
+    private int pageAnimDir = 0; // 1 push-in, -1 pop-back
     private FrameLayout navHost;
     private boolean searchFocusPending = false;
     private int devTapCount = 0;
@@ -166,6 +172,11 @@ public class MainActivity extends Activity {
 
     private int dur(int ms) {
         return Math.max(0, ms * 100 / Math.max(10, animSpeedPct));
+    }
+
+    /** Apple-style ease-out cubic (iOS cubic-bezier .32,.72,0,1). */
+    private android.view.animation.Interpolator appleEase() {
+        return new android.view.animation.PathInterpolator(0.32f, 0.72f, 0f, 1f);
     }
 
     private void loadParams(JSONObject root) {
@@ -226,6 +237,15 @@ public class MainActivity extends Activity {
         buildDrawer(shell);
         setContentView(shell);
         instance = this;
+        if (savedInstanceState != null) {
+            currentTab = savedInstanceState.getInt("tab", 0);
+            partition = savedInstanceState.getInt("partition", partitionOf(currentTab));
+            detailReturnTab = savedInstanceState.getInt("detailReturnTab", 19);
+            detailPoem = savedInstanceState.getStringArray("detailPoem");
+            detailLitKind = savedInstanceState.getString("detailLitKind");
+            detailLitRaw = savedInstanceState.getString("detailLitRaw");
+            rebuildNav(false);
+        }
 
         requestNotificationPermissionIfNeeded();
         Scheduler.rescheduleAll(this);
@@ -236,6 +256,17 @@ public class MainActivity extends Activity {
                 && syncCfg.optBoolean("autoPull", true)) {
             syncNow(false);
         }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("tab", currentTab);
+        out.putInt("partition", partition);
+        out.putInt("detailReturnTab", detailReturnTab);
+        if (detailPoem != null) out.putStringArray("detailPoem", detailPoem);
+        out.putString("detailLitKind", detailLitKind);
+        out.putString("detailLitRaw", detailLitRaw);
     }
 
     @Override
@@ -264,6 +295,9 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (drawerOpen) { closeDrawer(); return; }
+        if (currentTab == 21 || currentTab == 22) {
+            pageAnimDir = -1; switchTab(detailReturnTab); return;
+        }
         int home = partitionHome(partition);
         if (currentTab != home) { switchTab(home); return; }
         if (partition != 0) { switchPartition(0); return; }
@@ -271,6 +305,9 @@ public class MainActivity extends Activity {
     }
 
     private void goBackPage() {
+        if (currentTab == 21 || currentTab == 22) {
+            pageAnimDir = -1; switchTab(detailReturnTab); return;
+        }
         int target = (previousTab != currentTab && previousTab >= 0) ? previousTab : 0;
         switchTab(target);
     }
@@ -385,7 +422,7 @@ public class MainActivity extends Activity {
     // Partition navigation (v2.5): sidebar picks partition, bottom bar
     // shows that partition's submodules (<=5, overflow via 更多).
     private int partitionOf(int tab) {
-        if (tab == 19 || tab == 20) return 2;
+        if (tab == 19 || tab == 20 || tab == 21 || tab == 22) return 2;
         if (tab == 3 || tab == 17 || tab == 18) return 3;
         if (tab == 0 || tab == 1 || tab == 4 || tab == 10) return 0;
         return 1;
@@ -527,8 +564,8 @@ public class MainActivity extends Activity {
         refreshNav(false);
         if (animate) {
             bar.setAlpha(0f); bar.setTranslationY(dp(10));
-            bar.animate().alpha(1f).translationY(0).setDuration(dur(240))
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
+            bar.animate().alpha(1f).translationY(0).setDuration(dur(300))
+                    .setInterpolator(appleEase()).start();
         }
     }
 
@@ -588,7 +625,8 @@ public class MainActivity extends Activity {
         for (int i = 0; i < tabViews.length; i++) {
             if (tabViews[i] == null) continue;
             boolean active = i == currentTab
-                    || (currentTab == 20 && i == 20 + litSection);
+                    || (currentTab == 21 && i == 19)
+                    || ((currentTab == 20 || currentTab == 22) && i == 20 + litSection);
             tabIcons[i].setColorFilter(active ? TEAL : FAINT);
             tabLabels[i].setTextColor(active ? TEAL : FAINT);
             tabLabels[i].setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -596,8 +634,8 @@ public class MainActivity extends Activity {
             if (animate && active) {
                 tabPills[i].setScaleX(0.7f);
                 tabPills[i].setAlpha(0.3f);
-                tabPills[i].animate().scaleX(1f).alpha(1f).setDuration(dur(240))
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
+                tabPills[i].animate().scaleX(1f).alpha(1f).setDuration(dur(280))
+                        .setInterpolator(appleEase())
                         .start();
             }
         }
@@ -621,6 +659,7 @@ public class MainActivity extends Activity {
         headerDate.setText(Store.fmtDate(System.currentTimeMillis()) + " · "
                 + Store.weekdayName(Store.dowMon1(Calendar.getInstance())));
         boolean tabChanged = currentTab != lastRenderedTab;
+        if (!tabChanged && !firstRender) pageAnimDir = 0;
         refreshNav(tabChanged);
         content.removeAllViews();
         JSONObject root = Store.load(this);
@@ -643,6 +682,8 @@ public class MainActivity extends Activity {
         else if (currentTab == 16) renderWeekly(root);
         else if (currentTab == 19) renderPoetry(root);
         else if (currentTab == 20) renderLiterature(root);
+        else if (currentTab == 21) renderPoemDetail(root);
+        else if (currentTab == 22) renderLitDetail(root);
         else if (currentTab == 17 && Store.devUnlocked(Store.settings(root))) renderDevParams(root);
         else if (currentTab == 18 && Store.devUnlocked(Store.settings(root))) renderDevTools(root);
         else renderSettings(root);
@@ -709,18 +750,21 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    /** Apple-style entrance: content fades in with a gentle rise, cards stagger. */
+    /** Apple-style entrance: ease-out cubic, gentle rise/slide, capped stagger.
+     *  Detail pages push in from the right, back pops from the left. */
     private void animateContentIn() {
-        int count = content.getChildCount();
+        int count = Math.min(content.getChildCount(), 12);
+        int dir = pageAnimDir; pageAnimDir = 0;
         for (int i = 0; i < count; i++) {
             View child = content.getChildAt(i);
             child.animate().cancel();
             child.setAlpha(0f);
-            child.setTranslationY(dp(14));
-            child.animate().alpha(1f).translationY(0)
-                    .setDuration(dur(300))
-                    .setStartDelay(dur((int) (Math.min(i * 28L, 168L))))
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+            child.setTranslationY(dir == 0 ? dp(16) : dp(4));
+            child.setTranslationX(dir == 0 ? 0 : dir * dp(36));
+            child.animate().alpha(1f).translationY(0).translationX(0)
+                    .setDuration(dur(340))
+                    .setStartDelay(dur((int) Math.min(i * 22L, 132L)))
+                    .setInterpolator(appleEase())
                     .start();
         }
     }
@@ -4122,12 +4166,25 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    /** Open the FULL poem (title/author/body/annotations) for a daily line. */
+    /** Jump to the poetry module and open the FULL poem as a page. */
     private void openFullPoem(final JSONObject root, String[] line) {
         String[] full = Poems.libraryForLine(line);
-        if (full != null) { showPoemDetail(root, full); return; }
+        if (full != null) { openPoemDetail(full); return; }
         String[] synth = {line[2], line[1], "", "诗词", "", line[0], line[5], line[5]};
-        showPoemDetail(root, synth);
+        openPoemDetail(synth);
+    }
+
+    private void openPoemDetail(String[] p) {
+        detailPoem = p; detailReturnTab = 19; pageAnimDir = 1;
+        if (currentTab == 21) render(); else switchTab(21);
+    }
+
+    private void openLitDetail(String kind, String raw) {
+        detailLitKind = kind; detailLitRaw = raw; detailReturnTab = 20;
+        litSection = "philo".equals(kind) ? 0 : "idiom".equals(kind) ? 1
+                : "classic".equals(kind) ? 2 : 3;
+        pageAnimDir = 1;
+        if (currentTab == 22) render(); else switchTab(22);
     }
 
     private void renderPoetry(final JSONObject root) {
@@ -4271,6 +4328,7 @@ public class MainActivity extends Activity {
                         for (String[] pp : Poems.POEMS) {
                             if (pp[0].equals(hLine)) { openFullPoem(root, pp); return; }
                         }
+                        toast("这条历史已不在库中");
                     }
                 });
                 content.addView(t);
@@ -4351,9 +4409,10 @@ public class MainActivity extends Activity {
         lp.setMargins(0, dp(12), 0, 0);
         card.setLayoutParams(lp);
         feedback(card);
-        card.setContentDescription("每日哲思，点按查看文学模块");
+        card.setContentDescription("每日哲思，点按查看完整哲思");
+        final String philoRaw = Literature.PHILO[idx];
         card.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { litSection = 0; switchTab(20); }
+            @Override public void onClick(View v) { openLitDetail("philo", philoRaw); }
         });
         return card;
     }
@@ -4385,18 +4444,26 @@ public class MainActivity extends Activity {
         row.addView(s);
         feedback(row);
         row.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { litDetail(root, kind, raw); }
+            @Override public void onClick(View v) { openLitDetail(kind, raw); }
         });
         return row;
     }
 
-    private void litDetail(final JSONObject root, final String kind, final String raw) {
+    private void renderLitDetail(final JSONObject root) {
+        if (detailLitRaw == null) { currentTab = 20; renderLiterature(root); return; }
+        final String kind = detailLitKind;
+        final String raw = detailLitRaw;
         final String[] f = raw.split("\\|", -1);
-        final android.app.Dialog dlg = bottomSheet();
-        LinearLayout box = sheetBox();
-        TextView title = tv(f[0], "idiom".equals(kind) || "classic".equals(kind) ? 24 : 20,
+        String kindName = "philo".equals(kind) ? "每日哲思" : "idiom".equals(kind)
+                ? "典故成语" : "classic".equals(kind) ? "古文精选" : "名著金句";
+        subPageHead(kindName, "点左上角或按返回回到列表");
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(24), dp(22), dp(24));
+        box.setBackground(rounded(CARD, dp(24), LINE));
+        TextView title = tv(f[0], "idiom".equals(kind) || "classic".equals(kind) ? 26 : 21,
                 INK, true);
-        title.setLineSpacing(dp(5), 1f);
+        title.setLineSpacing(dp(6), 1f);
         box.addView(title);
         String meta = "";
         if (("philo".equals(kind) || "quote".equals(kind)) && f.length > 2) {
@@ -4404,42 +4471,47 @@ public class MainActivity extends Activity {
         } else if ("classic".equals(kind) && f.length > 2) meta = f[1] + " · " + f[2];
         else if ("idiom".equals(kind)) meta = "成语典故";
         TextView m = tv(meta, 13.5f, TEAL_DEEP, true);
-        m.setPadding(0, dp(8), 0, 0);
+        m.setPadding(0, dp(10), 0, 0);
         box.addView(m);
-        if ("classic".equals(kind)) {
-            TextView body = tv(f[3], 16, INK, false);
-            body.setLineSpacing(dp(7), 1f);
-            body.setPadding(0, dp(16), 0, 0);
+        if ("classic".equals(kind) && f.length > 5) {
+            TextView body = tv(f[3], 17, INK, false);
+            body.setLineSpacing(dp(9), 1f);
+            body.setPadding(0, dp(18), 0, 0);
             box.addView(body);
             box.addView(sheetSection("注释", f[4]));
             box.addView(sheetSection("译文 / 解读", f[5]));
-        } else if ("idiom".equals(kind)) {
+        } else if ("idiom".equals(kind) && f.length > 3) {
             box.addView(sheetSection("出处故事", f[1]));
             box.addView(sheetSection("释义", f[2]));
             box.addView(sheetSection("例句", f[3]));
-        } else if ("philo".equals(kind)) {
+        } else if ("philo".equals(kind) && f.length > 3) {
             box.addView(sheetSection("解读", f[3]));
         }
+        content.addView(box);
         final String key = kind + ":" + f[0];
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setPadding(0, dp(18), 0, 0);
+        actions.setPadding(0, dp(14), 0, 0);
         actions.addView(poemAction(litFav(root, key) ? "★ 已收藏" : "☆ 收藏",
                 new View.OnClickListener() {
             @Override public void onClick(View v) {
-                toggleLitFav(root, key); dlg.dismiss(); render();
+                toggleLitFav(root, key); render();
             }
         }), chipLp());
-        final String share = f[0] + (meta.isEmpty() ? "" : "\n—— " + meta);
+        StringBuilder shareSb = new StringBuilder(f[0]);
+        if (!meta.isEmpty() && !"成语典故".equals(meta)) shareSb.append("\n—— ").append(meta);
+        for (int i = 1; i < f.length; i++) {
+            if (("philo".equals(kind) || "quote".equals(kind) || "classic".equals(kind)) && i <= 2) continue;
+            shareSb.append("\n\n").append(f[i]);
+        }
+        final String share = shareSb.toString();
         actions.addView(poemAction("复制", new View.OnClickListener() {
             @Override public void onClick(View v) { copyText(share); }
         }), chipLp());
         actions.addView(poemAction("分享", new View.OnClickListener() {
             @Override public void onClick(View v) { shareText(share); }
         }), chipLp());
-        box.addView(actions);
-        dlg.setContentView(scrollSheet(box));
-        dlg.show();
+        content.addView(actions);
     }
 
     /** Strip punctuation/whitespace so fragment search matches across
@@ -4534,7 +4606,7 @@ public class MainActivity extends Activity {
                                 : "classic".equals(k) ? Literature.CLASSICS
                                 : Literature.QUOTES;
                         for (String raw : pools) {
-                            if (raw.startsWith(name)) { litDetail(root, k, raw); return; }
+                            if (raw.startsWith(name)) { openLitDetail(k, raw); return; }
                         }
                         toast("这条收藏已不在库中");
                     }
@@ -4544,14 +4616,6 @@ public class MainActivity extends Activity {
         }
     }
 
-
-    private LinearLayout sheetBox() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(24), dp(20), dp(24), dp(28));
-        box.setBackground(rounded(CARD, dp(24), 0));
-        return box;
-    }
 
     private View sheetSection(String title, String body) {
         LinearLayout s = new LinearLayout(this);
@@ -4564,12 +4628,6 @@ public class MainActivity extends Activity {
         b.setPadding(0, dp(6), 0, 0);
         s.addView(b);
         return s;
-    }
-
-    private View scrollSheet(View inner) {
-        android.widget.ScrollView sv = new android.widget.ScrollView(this);
-        sv.addView(inner);
-        return sv;
     }
 
     private TextView poemAction(String text, View.OnClickListener l) {
@@ -4612,49 +4670,50 @@ public class MainActivity extends Activity {
         row.setLayoutParams(lp);
         feedback(row);
         row.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showPoemDetail(root, p); }
+            @Override public void onClick(View v) { openPoemDetail(p); }
         });
         return row;
     }
 
-    private void showPoemDetail(final JSONObject root, final String[] p) {
-        final Dialog dialog = bottomSheet();
-        LinearLayout sheet = sheetLayout(dialog);
-        TextView title = tv(p[0], 24, INK, true);
+    private void renderPoemDetail(final JSONObject root) {
+        if (detailPoem == null || detailPoem.length < 6) { currentTab = 19; renderPoetry(root); return; }
+        final String[] p = detailPoem;
+        subPageHead("诗词", "点左上角或按返回回到文库");
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(22), dp(26), dp(22), dp(24));
+        sheet.setBackground(rounded(CARD, dp(24), LINE));
+        TextView title = tv(p[0], 27, INK, true);
         title.setGravity(Gravity.CENTER);
-        title.setPadding(dp(4), dp(8), dp(4), 0);
         sheet.addView(title);
-        TextView meta = tv(p[2] + " · " + p[1] + " · " + p[3] + " · " + p[4],
-                13, MUTED, false);
+        StringBuilder metaSb = new StringBuilder();
+        for (int i : new int[]{2, 1, 3, 4}) {
+            if (p.length > i && !p[i].isEmpty()) {
+                if (metaSb.length() > 0) metaSb.append(" · ");
+                metaSb.append(p[i]);
+            }
+        }
+        TextView meta = tv(metaSb.toString(), 13, MUTED, false);
         meta.setGravity(Gravity.CENTER);
-        meta.setPadding(0, dp(8), 0, dp(16));
+        meta.setPadding(0, dp(10), 0, dp(20));
         sheet.addView(meta);
-        TextView body = tv(p[5], 17, INK, false);
+        TextView body = tv(p[5], 18, INK, false);
         body.setGravity(Gravity.CENTER);
-        body.setLineSpacing(dp(10), 1f);
+        body.setLineSpacing(dp(11), 1f);
         sheet.addView(body);
-        TextView noteLabel = tv("注释", 14, TEAL_DEEP, true);
-        noteLabel.setPadding(dp(4), dp(20), 0, dp(4));
-        sheet.addView(noteLabel);
-        TextView note = tv(p[6], 14, MUTED, false);
-        note.setPadding(dp(4), 0, dp(4), 0);
-        note.setLineSpacing(dp(5), 1f);
-        sheet.addView(note);
-        TextView apprLabel = tv("赏析", 14, TEAL_DEEP, true);
-        apprLabel.setPadding(dp(4), dp(16), 0, dp(4));
-        sheet.addView(apprLabel);
-        TextView appr = tv(p[7], 14, MUTED, false);
-        appr.setPadding(dp(4), 0, dp(4), dp(8));
-        appr.setLineSpacing(dp(5), 1f);
-        sheet.addView(appr);
+        if (p.length > 6 && !p[6].isEmpty()) sheet.addView(sheetSection("注释", p[6]));
+        if (p.length > 7 && !p[7].isEmpty() && !p[7].equals(p[6])) {
+            sheet.addView(sheetSection("赏析", p[7]));
+        }
+        content.addView(sheet);
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setPadding(0, dp(12), 0, dp(8));
-        final String key = "lib:" + p[0];
+        actions.setPadding(0, dp(14), 0, 0);
+        final String key = Poems.libraryByTitle(p[0]) != null ? "lib:" + p[0] : "line:" + p[5];
         actions.addView(poemAction(poemFav(root, key) ? "★ 已收藏" : "☆ 收藏",
                 new View.OnClickListener() {
             @Override public void onClick(View v) {
-                togglePoemFav(root, key); dialog.dismiss(); render();
+                togglePoemFav(root, key); render();
             }
         }), chipLp());
         actions.addView(poemAction("复制", new View.OnClickListener() {
@@ -4667,9 +4726,7 @@ public class MainActivity extends Activity {
                 shareText(p[0] + "\n" + p[2] + " · " + p[1] + "\n" + p[5]);
             }
         }), chipLp());
-        sheet.addView(actions);
-        dialog.setContentView(scrollSheet(sheet));
-        dialog.show();
+        content.addView(actions);
     }
 
     private void copyText(String text) {
@@ -6647,7 +6704,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 2.5", new View.OnClickListener() {
+                "版本 2.6", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -6657,7 +6714,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v2.5", new View.OnClickListener() {
+                "v2.6", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -6665,7 +6722,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v2.5 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v2.6 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -7573,6 +7630,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v2.6", "紧急修复诗词详情弹窗塌陷成窄竖条；诗词与文学（哲思/典故/古文/金句）详情改为整页：今日卡点按跳转对应模块打开完整详情，文库/收藏/历史/搜索点按进详情页，返回回到列表；全部弹窗统一宽度（屏宽减边距、横屏上限）；动效按苹果 ease-out 曲线重调（页面转场、底部切换、卡片入场、按压反馈）。"},
                 {"v2.5", "修复文库点诗词打不开（详情弹窗为空，同类四个弹窗一并修）；每日一句点按打开完整诗词；搜一句诗/片段（不带标点也行）就能找到诗名与全文；去掉右上角冗余搜索按钮；字号整体下调协调，字体大小/界面密度/卡片圆角/动画速度在普通设置里就能调；分区导航：侧边栏顶部选分区（规划/记录/文学/工具），底部栏切换为该分区子模块（规划保留中间新建大圆，记录常用4个+更多，文学诗词/哲思/典故/古文/金句，工具设置/参数/工具/更新记录），切换带动画、高亮清楚、返回先回分区首页再回规划；周复盘归记录、快捷提醒归规划；短时提醒改名快捷提醒、快速记录改名随手记；诗词文库扩到214首、哲思176句、成语303条、古文67篇、金句105句，全部内置不用联网。"},
                 {"v2.4", "今日页按参考工作台临摹重做：英雄卡去掉装饰圆环，改为紧凑渐变卡（顶部时段·分类、大标题、还剩时长+白色完成胶囊、接下来两条、底部时间轴）；全部完成时改为紧凑卡，不再占满大半屏；日期标题加大、分段页签选中态改白底、清单与周条间距收紧；新增诗词模块：每日一句不重复（时令+星期选句）、唐诗宋词文库133首全文含注释赏析、名句144句，分类/搜索/收藏/历史；新增文学模块：每日哲思116句不重复、典故成语223条、古文精选47篇、名著金句65句，搜索/收藏/分享。"},
                 {"v2.3", "合并为单一版本，不再分普通版/开发者版；开发者参数中心与开发者工具改为隐藏入口：在设置「关于」里连点版本号 7 次开启开发者模式，入口出现在设置顶部，可在开发者工具里关闭。参数与数据全部保留。"},
@@ -9295,11 +9353,16 @@ public class MainActivity extends Activity {
             @Override public boolean onTouch(View view, MotionEvent e) {
                 int action = e.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
-                    view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(dur(90)).start();
+                    view.animate().cancel();
+                    view.animate().scaleX(0.975f).scaleY(0.975f).setDuration(dur(100))
+                            .setInterpolator(appleEase()).start();
                     view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                 } else if (action == MotionEvent.ACTION_UP
                         || action == MotionEvent.ACTION_CANCEL) {
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(dur(140)).start();
+                    view.animate().cancel();
+                    view.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                            .translationX(0).translationY(0).setDuration(dur(200))
+                            .setInterpolator(appleEase()).start();
                 }
                 return false;
             }
@@ -10373,7 +10436,7 @@ public class MainActivity extends Activity {
         sheet.setPadding(dp(20), dp(10), dp(20), dp(22));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(CARD);
-        bg.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
+        bg.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), dp(28), dp(28), dp(28), dp(28)});
         sheet.setBackground(bg);
         // grab handle
         View handle = new View(this);
@@ -10394,19 +10457,25 @@ public class MainActivity extends Activity {
         Window window = dialog.getWindow();
         if (window != null) {
             int screenWidth = getResources().getDisplayMetrics().widthPixels;
-            window.setLayout(Math.min(screenWidth, dp(560)),
+            // Unified dialog width: screen minus 12dp margins each side,
+            // capped at 560dp (landscape/tablet). Never wrap-content width:
+            // bypassing this collapsed poem detail into a narrow strip (v2.5).
+            window.setLayout(Math.min(screenWidth - dp(24), dp(560)),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            android.view.WindowManager.LayoutParams attrs = window.getAttributes();
+            attrs.y = dp(12);
+            window.setAttributes(attrs);
             window.setBackgroundDrawableResource(android.R.color.transparent);
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.setDimAmount(0.45f);
             window.setWindowAnimations(0);
         }
         dialog.show();
-        sheet.setTranslationY(dp(72));
-        sheet.setAlpha(0.6f);
-        sheet.animate().translationY(0).alpha(1f).setDuration(dur(320))
-                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f))
+        sheet.setTranslationY(dp(56));
+        sheet.setAlpha(0.4f);
+        sheet.animate().translationY(0).alpha(1f).setDuration(dur(360))
+                .setInterpolator(appleEase())
                 .start();
     }
 
