@@ -33,6 +33,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -1075,11 +1076,12 @@ public class MainActivity extends Activity {
                 @Override public void onClick(View v) { showPlanEditor(null); }
             });
         }
+        // v4.2: timeline is ALWAYS visible (user: it must not vanish).
+        // Previously gated on !heroDayEntries.isEmpty(), so on a day
+        // with no entries the whole axis disappeared.
         List<JSONObject> heroDayEntries =
                 Store.scheduleEntriesOnDay(root, startToday);
-        if (!heroDayEntries.isEmpty()) {
-            hero.addView(dayTimeline(heroDayEntries, now));
-        }
+        hero.addView(dayTimeline(heroDayEntries, now));
         heroWrap.addView(hero, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1605,12 +1607,12 @@ public class MainActivity extends Activity {
                 android.graphics.RectF band = new android.graphics.RectF(
                         pad, bandTop, w - pad, bandBot);
                 Paint bandPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                bandPaint.setColor(darkMode ? 0x24FFFFFF : 0x59FFFFFF);
+                bandPaint.setColor(darkMode ? 0x2EFFFFFF : 0xA6FFFFFF);
                 canvas.drawRoundRect(band, dp(8), dp(8), bandPaint);
                 Paint bandStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
                 bandStroke.setStyle(Paint.Style.STROKE);
                 bandStroke.setStrokeWidth(dpf(1f));
-                bandStroke.setColor(darkMode ? 0x33FFFFFF : 0x2E0B6B6B);
+                bandStroke.setColor(darkMode ? 0x4DFFFFFF : 0x590B6B6B);
                 canvas.drawRoundRect(band, dp(8), dp(8), bandStroke);
                 // hatched elapsed segment
                 if (nowX > pad + dp(2)) {
@@ -1621,7 +1623,7 @@ public class MainActivity extends Activity {
                     canvas.clipPath(clip);
                     canvas.clipRect(pad, bandTop, nowX, bandBot);
                     Paint hatch = new Paint(Paint.ANTI_ALIAS_FLAG);
-                    hatch.setColor(darkMode ? 0x38FFFFFF : 0x420B7A7A);
+                    hatch.setColor(darkMode ? 0x4DFFFFFF : 0x660B7A7A);
                     hatch.setStrokeWidth(dpf(2f));
                     for (float x = pad - bandH; x < nowX; x += dp(7)) {
                         canvas.drawLine(x, bandBot, x + bandH, bandTop, hatch);
@@ -1740,37 +1742,35 @@ public class MainActivity extends Activity {
         return v;
     }
 
-    /** Week strip (v4.1 scheme A, Apple Calendar style): selected day =
-     *  deep filled circle, today = teal number + dot under it (never a
-     *  second circle), weekday grey small, other-month days faded.
-     *  Tap switches the schedule in place; swipe shifts by one week. */
+    /** Continuous date roller (v4.2, user correction): NOT week paging.
+     *  A horizontal strip of consecutive days; drag/fling freely and the
+     *  day that settles at the centre becomes the selected day (snap),
+     *  like a date wheel. Tap also selects. Selected = deep filled
+     *  circle, today = teal number + dot (Apple Calendar language). */
     private View weekStrip(JSONObject root, long now) {
         final long startToday = Store.startOfDay(now);
         final long selected = schedDay == 0 ? startToday : Store.startOfDay(schedDay);
-        int weekStartSetting = Store.weekStart(Store.settings(root));
-        final long weekStart = Store.weekStartOf(selected, weekStartSetting);
-        final long thisWeekStart = Store.weekStartOf(startToday, weekStartSetting);
-        String[] namesMon = {"一", "二", "三", "四", "五", "六", "日"};
-        String[] namesSun = {"日", "一", "二", "三", "四", "五", "六"};
-        String[] names = weekStartSetting == 7 ? namesSun : namesMon;
-        int selMonth = Store.cal(selected).get(Calendar.MONTH);
-        int selYear = Store.cal(selected).get(Calendar.YEAR);
+        final int RANGE = 45;              // selected +/- 45 days
+        final int cellW = dp(52);
+        String[] names = {"一", "二", "三", "四", "五", "六", "日"};
 
         LinearLayout strip = new LinearLayout(this);
         strip.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < 7; i++) {
-            final long day = weekStart + i * 24L * 3600 * 1000;
+        for (int i = -RANGE; i <= RANGE; i++) {
+            final long day = selected + i * 24L * 3600 * 1000;
             Calendar dayCal = Store.cal(day);
             boolean isToday = day == startToday;
-            boolean isSelected = day == selected;
-            boolean inMonth = dayCal.get(Calendar.MONTH) == selMonth
-                    && dayCal.get(Calendar.YEAR) == selYear;
+            boolean isSelected = i == 0;
+            boolean firstOfMonth = dayCal.get(Calendar.DAY_OF_MONTH) == 1;
             LinearLayout cell = new LinearLayout(this);
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setGravity(Gravity.CENTER);
             cell.setPadding(0, dp(4), 0, dp(2));
             cell.setMinimumHeight(dp(56));
-            TextView wd = tv(names[i], 11.5f, FAINT, false);
+            TextView wd = tv(firstOfMonth
+                    ? (dayCal.get(Calendar.MONTH) + 1) + "月"
+                    : names[Store.dowMon1(dayCal) - 1],
+                    11.5f, firstOfMonth ? TEAL_DEEP : FAINT, firstOfMonth);
             wd.setGravity(Gravity.CENTER);
             wd.setPadding(0, 0, 0, 0);
             cell.addView(wd);
@@ -1781,11 +1781,9 @@ public class MainActivity extends Activity {
                 circle.setColor(ACCENT_FILL);
                 numWrap.setBackground(circle);
             }
-            int numColor = isSelected ? ON_ACCENT
-                    : isToday ? TEAL_DEEP
-                    : inMonth ? INK : FAINT;
             TextView num = tv(String.valueOf(dayCal.get(Calendar.DAY_OF_MONTH)),
-                    15, numColor, isSelected || isToday);
+                    15, isSelected ? ON_ACCENT : isToday ? TEAL_DEEP : INK,
+                    isSelected || isToday);
             num.setGravity(Gravity.CENTER);
             num.setPadding(0, 0, 0, 0);
             FrameLayout.LayoutParams numLp = new FrameLayout.LayoutParams(dp(36), dp(36));
@@ -1795,7 +1793,6 @@ public class MainActivity extends Activity {
             nwLp.setMargins(0, dp(3), 0, 0);
             nwLp.gravity = Gravity.CENTER_HORIZONTAL;
             cell.addView(numWrap, nwLp);
-            // today dot (reserved height on every cell: no layout jump)
             FrameLayout dotWrap = new FrameLayout(this);
             if (isToday) {
                 View dot = new View(this);
@@ -1817,39 +1814,75 @@ public class MainActivity extends Activity {
                     + (isToday ? "，今天" : "") + (isSelected ? "，已选中" : ""));
             cell.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    schedDay = day == startToday ? 0 : day;
-                    render();
+                    if (day != selected) {
+                        schedDay = day == startToday ? 0 : day;
+                        render();
+                    }
                 }
             });
-            strip.addView(cell, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            strip.addView(cell, new LinearLayout.LayoutParams(cellW,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
         }
+
+        int estSide = Math.max(0, (getResources().getDisplayMetrics().widthPixels
+                - dp(40) - cellW) / 2);
+        strip.setPadding(estSide, 0, estSide, 0);
+        final HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        hsv.addView(strip);
+        final boolean[] userTouched = {false};
+        final Runnable[] settle = new Runnable[1];
+        hsv.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    userTouched[0] = true;
+                    if (getParent() != null) { /* hsv handles disallow itself */ }
+                }
+                return false;
+            }
+        });
+        hsv.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            @Override public void onScrollChange(View v, int sx, int sy,
+                                                 int osx, int osy) {
+                if (!userTouched[0]) return;
+                if (settle[0] != null) mainHandler.removeCallbacks(settle[0]);
+                settle[0] = new Runnable() {
+                    @Override public void run() {
+                        int idx = Math.round((float) hsv.getScrollX() / cellW);
+                        idx = Math.max(0, Math.min(2 * RANGE, idx));
+                        long day = selected + (idx - RANGE) * 24L * 3600 * 1000;
+                        if (day != selected) {
+                            schedDay = day == startToday ? 0 : day;
+                            render();
+                        } else {
+                            hsv.smoothScrollTo(RANGE * cellW, 0);
+                        }
+                    }
+                };
+                mainHandler.postDelayed(settle[0], 140);
+            }
+        });
+        hsv.post(new Runnable() {
+            @Override public void run() {
+                int side = Math.max(0, (hsv.getWidth() - cellW) / 2);
+                strip.setPadding(side, 0, side, 0);
+                hsv.scrollTo(RANGE * cellW, 0);
+            }
+        });
 
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        SwipeLayout swipe = new SwipeLayout();
-        swipe.addView(strip);
-        swipe.onSwipeLeft = new Runnable() {
-            @Override public void run() { shiftSchedWeek(1, startToday, selected); }
-        };
-        swipe.onSwipeRight = new Runnable() {
-            @Override public void run() { shiftSchedWeek(-1, startToday, selected); }
-        };
-        wrap.addView(swipe);
-        if (weekStart != thisWeekStart) {
+        wrap.addView(hsv);
+        if (selected != startToday) {
             LinearLayout backRow = new LinearLayout(this);
             backRow.setOrientation(LinearLayout.HORIZONTAL);
             backRow.setGravity(Gravity.CENTER_VERTICAL);
-            Calendar wsCal = Store.cal(weekStart);
-            Calendar weCal = Store.cal(weekStart + 6L * 24 * 3600 * 1000);
-            TextView range = tv((wsCal.get(Calendar.MONTH) + 1) + "月"
-                    + wsCal.get(Calendar.DAY_OF_MONTH) + "日 – "
-                    + (weCal.get(Calendar.MONTH) + 1) + "月"
-                    + weCal.get(Calendar.DAY_OF_MONTH) + "日", 12.5f, MUTED, false);
-            range.setPadding(dp(2), 0, 0, 0);
-            backRow.addView(range, new LinearLayout.LayoutParams(0,
+            TextView hint = tv("左右滑动选日期", 12.5f, MUTED, false);
+            hint.setPadding(dp(2), 0, 0, 0);
+            backRow.addView(hint, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView back = tv("回到本周", 13.5f, TEAL_DEEP, true);
+            TextView back = tv("回到今天", 13.5f, TEAL_DEEP, true);
             back.setPadding(dp(10), dp(10), dp(2), dp(10));
             back.setMinHeight(dp(48));
             back.setGravity(Gravity.CENTER_VERTICAL);
@@ -1857,7 +1890,6 @@ public class MainActivity extends Activity {
             feedback(back);
             back.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    schedAnimDir = weekStart > thisWeekStart ? -1 : 1;
                     schedDay = 0;
                     render();
                 }
@@ -1865,19 +1897,7 @@ public class MainActivity extends Activity {
             backRow.addView(back);
             wrap.addView(backRow);
         }
-        if (schedAnimDir != 0) {
-            pendingSlideView = wrap;
-            pendingSlideDir = schedAnimDir;
-            schedAnimDir = 0;
-        }
         return wrap;
-    }
-
-    private void shiftSchedWeek(int dir, long startToday, long selected) {
-        long next = selected + dir * 7L * 24 * 3600 * 1000;
-        schedDay = next == startToday ? 0 : next;
-        schedAnimDir = dir;
-        render();
     }
 
     /** Compact checklist row: circle completes, row opens actions. */
@@ -6390,7 +6410,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dp(14));
+        lp.setMargins(0, 0, 0, dp(10));
         track.setLayoutParams(lp);
         return track;
     }
@@ -6417,18 +6437,23 @@ public class MainActivity extends Activity {
         return track;
     }
 
-    /** 任务完成大纲要 for a range: done/total/rate + status + categories. */
+    /** 任务完成大纲要 (v4.2 compact): one slim card — rate + bar +
+     *  status counts on one line, categories as one text line. */
     private void addRangeOutline(JSONObject root, String label,
                                  long start, long end, long now) {
         JSONObject st = Store.rangeStats(root, start, end, now);
         int done = st.optInt("done"), total = st.optInt("total");
         int pending = st.optInt("pending"), overdue = st.optInt("overdue");
         int skipped = st.optInt("skipped");
-        content.addView(sectionTitle(label + "完成大纲要"));
         LinearLayout card = cardLayout();
+        card.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout.LayoutParams cardLp =
+                (LinearLayout.LayoutParams) card.getLayoutParams();
+        cardLp.setMargins(0, dp(10), 0, dp(12));
         if (total == 0) {
-            TextView empty = tv("这段时间还没有规划", 15, MUTED, false);
-            empty.setPadding(0, dp(2), 0, dp(2));
+            TextView empty = tv(label + "完成大纲要 · 这段时间还没有规划",
+                    13.5f, MUTED, false);
+            empty.setPadding(0, 0, 0, 0);
             card.addView(empty);
             content.addView(card);
             return;
@@ -6437,29 +6462,28 @@ public class MainActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView rateTv = tv(rate + "%", 26, TEAL_DEEP, true);
+        TextView title = tv(label + "大纲要", 13, MUTED, true);
+        title.setPadding(0, 0, 0, 0);
+        top.addView(title);
+        TextView rateTv = tv("  " + rate + "%", 20, TEAL_DEEP, true);
         rateTv.setPadding(0, 0, 0, 0);
         top.addView(rateTv);
-        TextView rateSub = tv("  完成率 · 完成 " + done + " / 共 " + total + " 条",
-                13, MUTED, false);
-        rateSub.setPadding(dp(4), dp(4), 0, 0);
-        rateSub.setMaxLines(1);
-        rateSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        top.addView(rateSub, new LinearLayout.LayoutParams(0,
+        TextView counts = tv("完成 " + done + "/" + total
+                + " · 待 " + pending
+                + (overdue > 0 ? " · 逾期 " + overdue : "")
+                + (skipped > 0 ? " · 跳过 " + skipped : ""),
+                12.5f, MUTED, false);
+        counts.setPadding(dp(8), dp(3), 0, 0);
+        counts.setMaxLines(1);
+        counts.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(counts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(top);
-        View bar = calProgressBar(total == 0 ? 0 : (float) done / total, TEAL);
+        View bar = calProgressBar((float) done / total, TEAL);
         LinearLayout.LayoutParams barLp = (LinearLayout.LayoutParams) bar.getLayoutParams();
-        barLp.setMargins(0, dp(10), 0, dp(12));
+        barLp.height = dp(6);
+        barLp.setMargins(0, dp(8), 0, 0);
         card.addView(bar);
-        LinearLayout stats = new LinearLayout(this);
-        stats.setOrientation(LinearLayout.HORIZONTAL);
-        stats.addView(outlineStat(String.valueOf(done), "已完成", GREEN_TEXT));
-        stats.addView(outlineStat(String.valueOf(pending), "待完成", TEAL_DEEP));
-        stats.addView(outlineStat(String.valueOf(overdue), "已逾期",
-                overdue > 0 ? RED_TEXT : MUTED));
-        stats.addView(outlineStat(String.valueOf(skipped), "已跳过", MUTED));
-        card.addView(stats);
         JSONObject cats = st.optJSONObject("categories");
         if (cats != null && cats.length() > 0) {
             java.util.List<String> keys = new java.util.ArrayList<>();
@@ -6470,29 +6494,16 @@ public class MainActivity extends Activity {
                     return cats.optInt(b) - cats.optInt(a);
                 }
             });
+            StringBuilder sb = new StringBuilder();
             for (String k : keys) {
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(0, dp(7), 0, 0);
-                TextView name = tv(k, 13, INK, false);
-                name.setPadding(0, 0, 0, 0);
-                name.setMaxLines(1);
-                row.addView(name, new LinearLayout.LayoutParams(dp(56),
-                        ViewGroup.LayoutParams.WRAP_CONTENT));
-                View catBar = calProgressBar(
-                        total == 0 ? 0 : (float) cats.optInt(k) / total, TEAL_BRIGHT);
-                LinearLayout.LayoutParams cbLp =
-                        (LinearLayout.LayoutParams) catBar.getLayoutParams();
-                cbLp.width = 0;
-                cbLp.weight = 1f;
-                cbLp.setMargins(dp(8), 0, dp(8), 0);
-                row.addView(catBar, cbLp);
-                TextView cnt = tv(cats.optInt(k) + " 条", 12.5f, MUTED, false);
-                cnt.setPadding(0, 0, 0, 0);
-                row.addView(cnt);
-                card.addView(row);
+                if (sb.length() > 0) sb.append(" · ");
+                sb.append(k).append(" ").append(cats.optInt(k));
             }
+            TextView catTv = tv(sb.toString(), 12, FAINT, false);
+            catTv.setPadding(0, dp(7), 0, 0);
+            catTv.setMaxLines(1);
+            catTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            card.addView(catTv);
         }
         content.addView(card);
     }
@@ -6546,12 +6557,12 @@ public class MainActivity extends Activity {
         final long weekStart = Store.weekStartOf(selectedDay, weekStartSetting);
         final long weekEnd = weekStart + 7L * 24 * 3600 * 1000;
         final long startToday = Store.startOfDay(now);
-        tabHead("规划", "日历 · 周视图，左右滑动切换周", false);
+        tabHead("规划", "日历 · 周视图，一屏看完一周", false);
         content.addView(planSegment(1));
         content.addView(calViewSegment());
 
         SwipeLayout card = new SwipeLayout();
-        card.setPadding(dp(16), dp(14), dp(16), dp(8));
+        card.setPadding(dp(14), dp(8), dp(14), dp(6));
         card.setBackground(rounded(CARD, dp(16), LINE));
         card.setElevation(0);
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
@@ -6570,7 +6581,7 @@ public class MainActivity extends Activity {
             LinearLayout quick = new LinearLayout(this);
             quick.setOrientation(LinearLayout.HORIZONTAL);
             quick.setGravity(Gravity.CENTER);
-            quick.setPadding(0, dp(10), 0, dp(2));
+            quick.setPadding(0, dp(2), 0, 0);
             quick.addView(quickAction("回到本周", new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     monthAnimDir = weekStart > startToday ? -1 : 1;
@@ -6594,19 +6605,20 @@ public class MainActivity extends Activity {
                 hair.setBackgroundColor(LINE);
                 LinearLayout.LayoutParams hairLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1) / 2));
-                hairLp.setMargins(dp(58), dp(6), 0, dp(6));
+                hairLp.setMargins(dp(52), dp(2), 0, dp(2));
                 card.addView(hair, hairLp);
             }
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(dp(4), dp(6), dp(4), dp(6));
+            row.setPadding(dp(4), dp(3), dp(4), dp(3));
+            row.setMinimumHeight(dp(54));
             if (isSelected) row.setBackground(rounded(SOFT, dp(14), 0));
             // date column: weekday grey + number (selected deep circle,
             // today teal + dot) — same language as the home week strip
             LinearLayout dateCol = new LinearLayout(this);
             dateCol.setOrientation(LinearLayout.VERTICAL);
             dateCol.setGravity(Gravity.CENTER_HORIZONTAL);
-            TextView wd = tv(names[i], 11.5f, FAINT, false);
+            TextView wd = tv(names[i], 10.5f, FAINT, false);
             wd.setGravity(Gravity.CENTER);
             wd.setPadding(0, 0, 0, 0);
             dateCol.addView(wd);
@@ -6618,18 +6630,18 @@ public class MainActivity extends Activity {
                 numWrap.setBackground(circle);
             }
             TextView num = tv(String.valueOf(
-                    Store.cal(day).get(Calendar.DAY_OF_MONTH)), 16,
+                    Store.cal(day).get(Calendar.DAY_OF_MONTH)), 15,
                     isSelected ? ON_ACCENT : isToday ? TEAL_DEEP : INK,
                     isSelected || isToday);
             num.setGravity(Gravity.CENTER);
             num.setPadding(0, 0, 0, 0);
             FrameLayout.LayoutParams numLp =
-                    new FrameLayout.LayoutParams(dp(36), dp(36));
+                    new FrameLayout.LayoutParams(dp(32), dp(32));
             numLp.gravity = Gravity.CENTER;
             numWrap.addView(num, numLp);
             LinearLayout.LayoutParams nwLp =
-                    new LinearLayout.LayoutParams(dp(36), dp(36));
-            nwLp.setMargins(0, dp(3), 0, 0);
+                    new LinearLayout.LayoutParams(dp(32), dp(32));
+            nwLp.setMargins(0, dp(2), 0, 0);
             nwLp.gravity = Gravity.CENTER_HORIZONTAL;
             dateCol.addView(numWrap, nwLp);
             FrameLayout dotWrap = new FrameLayout(this);
@@ -6645,30 +6657,31 @@ public class MainActivity extends Activity {
                 dotWrap.addView(dot, dotLp);
             }
             dateCol.addView(dotWrap, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
-            row.addView(dateCol, new LinearLayout.LayoutParams(dp(50),
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(6)));
+            row.addView(dateCol, new LinearLayout.LayoutParams(dp(44),
                     ViewGroup.LayoutParams.WRAP_CONTENT));
             LinearLayout entriesCol = new LinearLayout(this);
             entriesCol.setOrientation(LinearLayout.VERTICAL);
-            entriesCol.setPadding(dp(8), dp(2), 0, 0);
+            entriesCol.setPadding(dp(8), 0, 0, 0);
+            entriesCol.setGravity(Gravity.CENTER_VERTICAL);
             List<JSONObject> entries = Store.scheduleEntriesOnDay(root, day);
             if (entries.isEmpty()) {
                 TextView none = tv(isToday ? "今天还没有安排" : "无安排",
                         13, FAINT, false);
-                none.setPadding(0, dp(8), 0, dp(8));
+                none.setPadding(0, dp(4), 0, dp(4));
                 entriesCol.addView(none);
             } else {
                 int shown = 0;
                 for (final JSONObject e : entries) {
-                    if (shown >= 3) break;
+                    if (shown >= (entries.size() > 2 ? 1 : 2)) break;
                     shown++;
                     entriesCol.addView(weekEntryRow(e, now));
                 }
                 if (entries.size() > shown) {
                     TextView more = tv("还有 " + (entries.size() - shown) + " 条 ›",
                             12.5f, TEAL_DEEP, true);
-                    more.setPadding(dp(14), dp(6), 0, dp(6));
-                    more.setMinHeight(dp(40));
+                    more.setPadding(dp(14), dp(2), 0, dp(2));
+                    more.setMinHeight(dp(24));
                     feedback(more);
                     more.setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View v) {
@@ -6746,8 +6759,8 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(4), dp(5), dp(4), dp(5));
-        row.setMinimumHeight(dp(40));
+        row.setPadding(dp(4), dp(2), dp(4), dp(2));
+        row.setMinimumHeight(dp(24));
         View dot = new View(this);
         GradientDrawable dd = new GradientDrawable();
         dd.setShape(GradientDrawable.OVAL);
@@ -6762,7 +6775,7 @@ public class MainActivity extends Activity {
         time.setPadding(0, 0, 0, 0);
         row.addView(time, new LinearLayout.LayoutParams(dp(46),
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView title = tv(e.optString("title"), 14.5f,
+        TextView title = tv(e.optString("title"), 13.5f,
                 done || skipped ? MUTED : INK, false);
         title.setPadding(0, 0, 0, 0);
         title.setMaxLines(1);
@@ -6806,7 +6819,7 @@ public class MainActivity extends Activity {
         content.addView(calViewSegment());
 
         SwipeLayout card = new SwipeLayout();
-        card.setPadding(dp(16), dp(14), dp(16), dp(16));
+        card.setPadding(dp(14), dp(8), dp(14), dp(12));
         card.setBackground(rounded(CARD, dp(16), LINE));
         card.setElevation(0);
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
@@ -6824,7 +6837,7 @@ public class MainActivity extends Activity {
             LinearLayout quick = new LinearLayout(this);
             quick.setOrientation(LinearLayout.HORIZONTAL);
             quick.setGravity(Gravity.CENTER);
-            quick.setPadding(0, dp(10), 0, dp(2));
+            quick.setPadding(0, dp(2), 0, 0);
             quick.addView(quickAction("回到今年", new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     monthAnimDir = year > Store.cal(now).get(Calendar.YEAR) ? -1 : 1;
@@ -6839,7 +6852,7 @@ public class MainActivity extends Activity {
         for (int r = 0; r < 4; r++) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(0, dp(10), 0, 0);
+            row.setPadding(0, dp(8), 0, 0);
             for (int c = 0; c < 3; c++) {
                 final int month = r * 3 + c;
                 Calendar mStart = Calendar.getInstance();
@@ -6854,7 +6867,7 @@ public class MainActivity extends Activity {
                         && month == Store.cal(now).get(Calendar.MONTH);
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.VERTICAL);
-                cell.setPadding(dp(12), dp(11), dp(12), dp(11));
+                cell.setPadding(dp(10), dp(8), dp(10), dp(8));
                 cell.setBackground(ripple(rounded(
                         isThisMonth ? SOFT : SOFT2, dp(14), 0), accentAlpha(0x14)));
                 TextView name = tv((month + 1) + "月" + (isThisMonth ? " · 本月" : ""),
@@ -6864,14 +6877,15 @@ public class MainActivity extends Activity {
                 cell.addView(name);
                 TextView rate = tv(total == 0 ? "—"
                         : Math.round(100f * done / total) + "%",
-                        19, total == 0 ? FAINT : TEAL_DEEP, true);
-                rate.setPadding(0, dp(3), 0, 0);
+                        17, total == 0 ? FAINT : TEAL_DEEP, true);
+                rate.setPadding(0, dp(1), 0, 0);
                 cell.addView(rate);
                 View bar = calProgressBar(
                         total == 0 ? 0 : (float) done / total, TEAL);
                 LinearLayout.LayoutParams barLp =
                         (LinearLayout.LayoutParams) bar.getLayoutParams();
-                barLp.setMargins(0, dp(7), 0, dp(7));
+                barLp.height = dp(5);
+                barLp.setMargins(0, dp(5), 0, dp(5));
                 cell.addView(bar);
                 TextView sub = tv(total == 0 ? "无规划"
                         : "完成 " + done + "/" + total
@@ -6977,7 +6991,7 @@ public class MainActivity extends Activity {
         }
 
         SwipeLayout calCard = new SwipeLayout();
-        calCard.setPadding(dp(16), dp(16), dp(16), dp(14));
+        calCard.setPadding(dp(14), dp(10), dp(14), dp(10));
         calCard.setBackground(rounded(CARD, dp(16), LINE));
         calCard.setElevation(0);
         LinearLayout.LayoutParams calCardLp = new LinearLayout.LayoutParams(
@@ -7031,7 +7045,7 @@ public class MainActivity extends Activity {
         LinearLayout quick = new LinearLayout(this);
         quick.setOrientation(LinearLayout.HORIZONTAL);
         quick.setGravity(Gravity.CENTER);
-        quick.setPadding(0, dp(12), 0, dp(2));
+        quick.setPadding(0, dp(4), 0, 0);
         quick.addView(quickAction("回到今天", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 displayedMonth = Calendar.getInstance();
@@ -7059,7 +7073,7 @@ public class MainActivity extends Activity {
         // week header
         LinearLayout weekHeader = new LinearLayout(this);
         weekHeader.setOrientation(LinearLayout.HORIZONTAL);
-        weekHeader.setPadding(0, dp(10), 0, dp(2));
+        weekHeader.setPadding(0, dp(4), 0, 0);
         String[] wkMon = {"一", "二", "三", "四", "五", "六", "日"};
         String[] wkSun = {"日", "一", "二", "三", "四", "五", "六"};
         String[] wk = weekStart == 1 ? wkMon : wkSun;
@@ -7067,7 +7081,7 @@ public class MainActivity extends Activity {
             boolean weekend = weekStart == 1 ? i >= 5 : (i == 0 || i == 6);
             TextView t = tv(wk[i], 12, weekend ? RED_TEXT : FAINT, true);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(0, dp(6), 0, dp(4));
+            t.setPadding(0, dp(4), 0, dp(2));
             weekHeader.addView(t, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
@@ -7140,7 +7154,7 @@ public class MainActivity extends Activity {
                     cell.setBackground(circle);
                     cell.setElevation(dp(3));
                 }
-                FrameLayout.LayoutParams cellLp = new FrameLayout.LayoutParams(dp(44), dp(44));
+                FrameLayout.LayoutParams cellLp = new FrameLayout.LayoutParams(dp(40), dp(40));
                 cellLp.gravity = Gravity.CENTER;
                 cellWrap.addView(cell, cellLp);
                 cellWrap.setBackground(ripple(rounded(0x00000000, dp(22), 0),
@@ -7155,7 +7169,7 @@ public class MainActivity extends Activity {
                         render();
                     }
                 });
-                row.addView(cellWrap, new LinearLayout.LayoutParams(0, dp(52), 1f));
+                row.addView(cellWrap, new LinearLayout.LayoutParams(0, dp(44), 1f));
             }
             calCard.addView(row);
         }
@@ -7163,7 +7177,7 @@ public class MainActivity extends Activity {
         LinearLayout legend = new LinearLayout(this);
         legend.setOrientation(LinearLayout.HORIZONTAL);
         legend.setGravity(Gravity.CENTER);
-        legend.setPadding(0, dp(8), 0, 0);
+        legend.setPadding(0, dp(4), 0, 0);
         legend.addView(legendItem(GREEN, "已完成"));
         legend.addView(legendItem(TEAL_BRIGHT, "待完成"));
         legend.addView(legendItem(RED, "已逾期"));
@@ -8055,7 +8069,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 4.1", new View.OnClickListener() {
+                "版本 4.2", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -8065,7 +8079,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v4.1", new View.OnClickListener() {
+                "v4.2", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -8073,7 +8087,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v4.1 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v4.2 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -8988,6 +9002,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v4.2", "紧急修正：英雄卡全天时间轴恢复常驻显示（此前今天无安排时整条轴被隐藏，看起来像被删）；今日安排日期条改连续滚动选日期——左右拖动/滑动，滑到哪天停在哪天选中，不再按周跳；日历周视图改紧凑定高七行一屏看完一周，月/年视图同步收紧一屏概览，完成大纲要改简洁一行卡。"},
                 {"v4.1", "今日安排周日期条按苹果日历式重做：选中日深青圆、今天青字加小圆点不再两个圆打架，星期灰小字、跨月日期变淡，标题改「1月1日 · 周五」条数放副标题，周计划改小箭头文字直达日历周视图；日期条可左右滑动切换周（带动画），不在本周时显示范围与「回到本周」。日历新增周/月/年三视图：周视图七天逐行看每天规划（点规划看详情、点日期选中、可为选中日添加），月视图保留月历与年月跳转，年视图 12 个月卡看每月完成率与完成/总数、点月进月视图；三个视图下方都有任务完成大纲要（完成率进度条、完成/待完成/逾期/跳过、分类条数），按当前周/月/年统计。"},
                 {"v4.0", "完全重构：功能全保留，模块页统一列表优先——健身/学习/习惯/记账/倒数日/随手记的编辑表单不再常驻页面，改为点「添加」或点记录弹出编辑面板；习惯卡热力图缩小、标题统计不再挤、按钮不再截断（三个以上按钮自动去图标让出文字宽度，长文案缩短）；英雄卡时间轴改为全天 0–24（刻度 0/6/12/18/24，任务块/已过斜纹/现在指示保留）；首页顺序改为先行动后阅读（英雄卡→今天安排→今日习惯→诗词哲思→概览→快捷提醒）；「全部」页宫格改分组列表带实时摘要；右下角新建按钮在各模块页直接打开本页新建。本地数据保留覆盖升级。"},
                 {"v3.5", "点击规范全站统一：主体点进详情、勾选/按钮独立热区。今日习惯点圆圈打卡、点其他地方进习惯页；今日安排已完成行点圆圈/状态改状态、点主体看规划；规划卡子任务圆圈勾选、主体看详情；健身/学习/记账/倒数日/习惯/计时记录卡点主体直接编辑，复盘/随手记点主体看详情，按钮各管各的互不干扰。"},
@@ -9040,7 +9055,7 @@ public class MainActivity extends Activity {
                 "行为计时可以中途「记一次」打点；取消计时要确认，记录会保留并标已取消。",
                 "设置「数据同步」可开启 GitHub 私有仓库同步（默认关）：填用户名、仓库、Token 后手动或自动同步，冲突时保留副本让你选。",
                 "到点弹窗并震动，需要你手动选「现在去做 / 晚点提醒我 / 今天跳过」；之后补做了也能回 App 改状态，统计会同步。",
-                "日历分周/月/年三视图：周视图看一周每天的规划，月视图左右滑动切换月份、点年月快速跳转，年视图点月份进入当月；每种视图下方有该时段的任务完成大纲要。今日页周日期条也可左右滑动切换周。",
+                "日历分周/月/年三视图：周视图看一周每天的规划，月视图左右滑动切换月份、点年月快速跳转，年视图点月份进入当月；每种视图下方有该时段的任务完成大纲要。今日页日期条左右连续滑动选日期，滑到哪天选哪天。",
                 "底部五 Tab 固定不变：今日、规划、专注、记录、全部；所有功能在「全部」里分组陈列，也可搜索。",
                 "规划可同步到系统日历，也可分享到钉钉、微信。",
                 "桌面长按空白处添加「青悠记」小组件，看下一条规划。",
