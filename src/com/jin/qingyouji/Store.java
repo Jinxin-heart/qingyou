@@ -462,6 +462,38 @@ public final class Store {
         return q.length();
     }
 
+    /** v4.9: drop queue entries that should no longer greet the user on
+     *  open: plan/timer deleted or skipped, currently snoozed/hidden,
+     *  test entries older than 10 min, anything older than 24h.
+     *  Returns true when the queue changed (caller saves). */
+    public static boolean pruneReminderQueue(JSONObject root, long now) {
+        JSONArray q = reminderQueue(root);
+        boolean changed = false;
+        for (int i = q.length() - 1; i >= 0; i--) {
+            JSONObject e = q.optJSONObject(i);
+            boolean drop = e == null;
+            if (!drop) {
+                String type = e.optString("type");
+                String id = e.optString("id");
+                long queuedAt = e.optLong("queuedAt", 0);
+                if (queuedAt > 0 && now - queuedAt > 24L * 3600 * 1000) drop = true;
+                else if ("test".equals(type)) {
+                    if (queuedAt > 0 && now - queuedAt > 10L * 60 * 1000) drop = true;
+                } else if ("timer".equals(type)) {
+                    JSONObject t = findTimer(root, id);
+                    if (t == null || isSkippedState(t)
+                            || t.optLong("snoozedUntil", 0) > now) drop = true;
+                } else {
+                    JSONObject p = findPlan(root, id);
+                    if (p == null || isSkippedState(p)
+                            || p.optLong("snoozedUntil", 0) > now) drop = true;
+                }
+            }
+            if (drop) { q.remove(i); changed = true; }
+        }
+        return changed;
+    }
+
     public static JSONObject peekReminder(JSONObject root) {
         JSONArray q = reminderQueue(root);
         return q.length() == 0 ? null : q.optJSONObject(0);

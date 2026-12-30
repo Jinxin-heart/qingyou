@@ -499,6 +499,28 @@ public class LogicTest {
                 restored != null && Store.plans(restored).length() == 1);
         dataFile.delete();
         new java.io.File(ctx.getFilesDir(), "qingyouji-pre-import.json").delete();
+        // v4.9 pruneReminderQueue: stale/hidden entries must not greet on open
+        {
+            long now = ts(2026, 12, 30, 16, 40);
+            JSONObject qroot = new JSONObject();
+            JSONObject live = plan(now - 60000, "once"); live.put("id", "live");
+            JSONObject hidden = plan(now - 60000, "once"); hidden.put("id", "hidden");
+            hidden.put("snoozedUntil", now + 5 * 60000);
+            qroot.put("plans", new JSONArray().put(live).put(hidden));
+            qroot.put("timers", new JSONArray());
+            Store.enqueueReminder(qroot, "plan", "live", "main", "t", "b", now - 60000);
+            Store.enqueueReminder(qroot, "plan", "hidden", "main", "t", "b", now - 60000);
+            Store.enqueueReminder(qroot, "plan", "deleted", "main", "t", "b", now - 60000);
+            Store.enqueueReminder(qroot, "test", "test", "test", "t", "b", now - 11 * 60000);
+            boolean changed = Store.pruneReminderQueue(qroot, now);
+            check("prune drops hidden/deleted/old-test, keeps live",
+                    changed && Store.reminderQueue(qroot).length() == 1
+                    && "live".equals(Store.peekReminder(qroot).optString("id")));
+            check("prune idempotent", !Store.pruneReminderQueue(qroot, now));
+            Store.enqueueReminder(qroot, "plan", "live", "main", "t", "b", now - 25L * 3600 * 1000);
+            check("prune keeps dedupe (no dup enqueue)",
+                    Store.reminderQueue(qroot).length() == 1);
+        }
         System.out.println("RESULT pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);
     }

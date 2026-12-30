@@ -70,28 +70,64 @@ public class PopupActivity extends Activity {
         return true;
     }
 
-    /** Hide-for-now state shared by X / outside tap / swipe / back. */
-    private void hideForNow(String toastText) {
+    /** Hide-for-now state shared by X / outside tap / swipe / back.
+     *  v4.9 crash fix: never finish()/setContentView() synchronously
+     *  inside touch/click dispatch (mutating the hierarchy mid-dispatch
+     *  crashes on some OEM builds — the reported 隐去闪退). Claim first,
+     *  then post the real work to the next frame; any failure still
+     *  finishes cleanly instead of taking the process down. */
+    private void hideForNow(final String toastText) {
         if (!claim()) return;
-        int brief = "test".equals(type) ? 1 : 5;
-        if ("test".equals(type)) Scheduler.snoozeTest(this);
-        else if ("timer".equals(type)) Scheduler.snoozeTimer(this, id, brief);
-        else Scheduler.snoozePlan(this, id, brief);
-        Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show();
-        advanceQueue();
+        final String t = type, i = id;
+        getWindow().getDecorView().post(new Runnable() {
+            @Override public void run() {
+                try {
+                    int brief = "test".equals(t) ? 1 : 5;
+                    if ("test".equals(t)) Scheduler.snoozeTest(PopupActivity.this);
+                    else if ("timer".equals(t)) Scheduler.snoozeTimer(PopupActivity.this, i, brief);
+                    else Scheduler.snoozePlan(PopupActivity.this, i, brief);
+                    Toast.makeText(PopupActivity.this, toastText,
+                            Toast.LENGTH_SHORT).show();
+                } catch (Exception ignored) {
+                }
+                advanceQueue();
+            }
+        });
+    }
+
+    /** Same deferral for do/snooze/skip buttons. */
+    private void actAndAdvance(final Runnable action, final String toastText) {
+        if (!claim()) return;
+        getWindow().getDecorView().post(new Runnable() {
+            @Override public void run() {
+                try {
+                    action.run();
+                    Toast.makeText(PopupActivity.this, toastText,
+                            Toast.LENGTH_SHORT).show();
+                } catch (Exception ignored) {
+                }
+                advanceQueue();
+            }
+        });
     }
 
     private void advanceQueue() {
-        JSONObject root = Store.load(this);
-        Store.removeQueuedReminder(root, type, id);
-        Store.save(this, root);
-        JSONObject next = Store.peekReminder(Store.load(this));
-        if (next == null) {
+        if (isFinishing() || isDestroyed()) return;
+        try {
+            JSONObject root = Store.load(this);
+            Store.removeQueuedReminder(root, type, id);
+            Store.pruneReminderQueue(root, System.currentTimeMillis());
+            Store.save(this, root);
+            JSONObject next = Store.peekReminder(Store.load(this));
+            if (next == null) {
+                finish();
+            } else {
+                type = next.optString("type", "plan");
+                id = next.optString("id", "");
+                buildUi();
+            }
+        } catch (Exception e) {
             finish();
-        } else {
-            type = next.optString("type", "plan");
-            id = next.optString("id", "");
-            buildUi();
         }
     }
 
@@ -111,6 +147,11 @@ public class PopupActivity extends Activity {
         if (type == null) type = "plan";
         if (id == null) id = "";
         instance = this;
+        // Drop stale/hidden entries first so opening never greets with an
+        // old reminder by default.
+        JSONObject root0 = Store.load(this);
+        if (Store.pruneReminderQueue(root0, System.currentTimeMillis()))
+            Store.save(this, root0);
         // Show the queue head (earliest unhandled), not necessarily this intent.
         JSONObject head = Store.peekReminder(Store.load(this));
         if (head != null) {
@@ -237,12 +278,19 @@ public class PopupActivity extends Activity {
         bellBg.setShape(GradientDrawable.OVAL);
         bellWrap.setBackground(bellBg);
         bellWrap.setElevation(dp(6));
-        android.widget.ImageView bellIcon = new android.widget.ImageView(this);
-        android.graphics.drawable.Drawable bellDrawable =
-                getResources().getDrawable(R.drawable.ic_bell, getTheme()).mutate();
-        bellDrawable.setTint(onAccent);
-        bellIcon.setImageDrawable(bellDrawable);
-        FrameLayout.LayoutParams bellLp = new FrameLayout.LayoutParams(dp(34), dp(34));
+        // Google Material Symbols Rounded (Apache-2.0), bundled full font
+        TextView bellIcon = new TextView(this);
+        bellIcon.setText("\ue7f5"); // notifications
+        bellIcon.setTextSize(36);
+        bellIcon.setTextColor(onAccent);
+        bellIcon.setGravity(Gravity.CENTER);
+        bellIcon.setIncludeFontPadding(false);
+        try {
+            bellIcon.setTypeface(getResources().getFont(R.font.material_symbols));
+            if (Build.VERSION.SDK_INT >= 26)
+                bellIcon.setFontVariationSettings("'FILL' 1,'wght' 500,'opsz' 40");
+        } catch (Exception ignored) {}
+        FrameLayout.LayoutParams bellLp = new FrameLayout.LayoutParams(dp(44), dp(44));
         bellLp.gravity = Gravity.CENTER;
         bellWrap.addView(bellIcon, bellLp);
         LinearLayout.LayoutParams bellWrapLp = new LinearLayout.LayoutParams(dp(76), dp(76));
@@ -310,44 +358,42 @@ public class PopupActivity extends Activity {
         card.addView(makeButton(Store.labelDo(settings), true, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (!claim()) return;
-                if ("test".equals(type)) Scheduler.cancelTest(PopupActivity.this);
-                else if ("timer".equals(type)) Scheduler.completeTimer(PopupActivity.this, id);
-                else Scheduler.completePlan(PopupActivity.this, id);
-                Toast.makeText(PopupActivity.this,
-                        "test".equals(type) ? "测试完成" : "已记录完成，保留在今天安排里",
-                        Toast.LENGTH_SHORT).show();
-                advanceQueue();
+                final String t = type, i = id;
+                actAndAdvance(new Runnable() {
+                    @Override public void run() {
+                        if ("test".equals(t)) Scheduler.cancelTest(PopupActivity.this);
+                        else if ("timer".equals(t)) Scheduler.completeTimer(PopupActivity.this, i);
+                        else Scheduler.completePlan(PopupActivity.this, i);
+                    }
+                }, "test".equals(t) ? "测试完成" : "已记录完成，保留在今天安排里");
             }
         }));
         card.addView(makeButton(Store.labelSnooze(settings) + " · " + snoozeMin + " 分钟", false,
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        if (!claim()) return;
-                        if ("test".equals(type)) {
-                            Scheduler.snoozeTest(PopupActivity.this);
-                        } else if ("timer".equals(type)) {
-                            Scheduler.snoozeTimer(PopupActivity.this, id, snoozeMin);
-                        } else {
-                            Scheduler.snoozePlan(PopupActivity.this, id, snoozeMin);
-                        }
-                        Toast.makeText(PopupActivity.this,
-                                snoozeMin + " 分钟后再提醒你", Toast.LENGTH_SHORT).show();
-                        advanceQueue();
+                        final String t = type, i = id;
+                        actAndAdvance(new Runnable() {
+                            @Override public void run() {
+                                if ("test".equals(t)) Scheduler.snoozeTest(PopupActivity.this);
+                                else if ("timer".equals(t))
+                                    Scheduler.snoozeTimer(PopupActivity.this, i, snoozeMin);
+                                else Scheduler.snoozePlan(PopupActivity.this, i, snoozeMin);
+                            }
+                        }, snoozeMin + " 分钟后再提醒你");
                     }
                 }));
         card.addView(makeButton(Store.labelSkip(settings), false, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (!claim()) return;
-                if ("test".equals(type)) Scheduler.cancelTest(PopupActivity.this);
-                else if ("timer".equals(type)) Scheduler.skipTimer(PopupActivity.this, id);
-                else Scheduler.skipPlan(PopupActivity.this, id);
-                Toast.makeText(PopupActivity.this,
-                        "test".equals(type) ? "测试已关闭" : "好，今天跳过它",
-                        Toast.LENGTH_SHORT).show();
-                advanceQueue();
+                final String t = type, i = id;
+                actAndAdvance(new Runnable() {
+                    @Override public void run() {
+                        if ("test".equals(t)) Scheduler.cancelTest(PopupActivity.this);
+                        else if ("timer".equals(t)) Scheduler.skipTimer(PopupActivity.this, i);
+                        else Scheduler.skipPlan(PopupActivity.this, i);
+                    }
+                }, "test".equals(t) ? "测试已关闭" : "好，今天跳过它");
             }
         }));
 
@@ -387,6 +433,8 @@ public class PopupActivity extends Activity {
     @Override
     public void onBackPressed() {
         // Back = hide for now (same as X / outside tap), never expiry.
+        // If already handled (double back), just leave.
+        if (handled) { finish(); return; }
         hideForNow(("test".equals(type) ? 1 : 5) + " 分钟后再提醒你");
     }
 

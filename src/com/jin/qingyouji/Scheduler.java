@@ -125,6 +125,14 @@ public final class Scheduler {
         long due = p.optLong("due");
         if (due == p.optLong("noFireForDue", -1)) return; // restored occurrence: don't re-popup
         long now = System.currentTimeMillis();
+        // v4.9: a hidden/snoozed reminder stays hidden until snoozedUntil.
+        // rescheduleAll() runs on every app open; ignoring snoozedUntil made
+        // the popup/banner reappear seconds after every open ("default one").
+        long snoozedUntil = p.optLong("snoozedUntil", 0);
+        if (snoozedUntil > now) {
+            setAlarm(ctx, snoozedUntil, alarmIntent(ctx, "plan", id, "snooze"));
+            return;
+        }
         // Overdue plans: fire shortly so the user sees the popup and can act,
         // but only if overdue by less than a day (avoid popup storms after restore).
         if (due > now) {
@@ -134,7 +142,11 @@ public final class Scheduler {
                 long advAt = due - adv * 60000L;
                 if (advAt > now) setAlarm(ctx, advAt, alarmIntent(ctx, "plan", id, "advance"));
             }
-        } else if (now - due < 24L * 3600 * 1000) {
+        } else if (now - due < 24L * 3600 * 1000
+                && due != p.optLong("firedForDue", -1)) {
+            // Overdue and never fired (e.g. phone was off): fire once.
+            // firedForDue is stamped by ReminderReceiver, so reopening the
+            // app does not re-pop the same overdue plan every time.
             setAlarm(ctx, now + 5000, alarmIntent(ctx, "plan", id, "main"));
         }
     }
@@ -247,9 +259,15 @@ public final class Scheduler {
         if (Store.isSkippedState(t)) return;
         if (t.optLong("triggerAt") == t.optLong("noFireForDue", -1)) return;
         long at = t.optLong("triggerAt");
+        long snoozedUntil = t.optLong("snoozedUntil", 0);
+        if (snoozedUntil > System.currentTimeMillis()) {
+            setAlarm(ctx, snoozedUntil, alarmIntent(ctx, "timer", id, "timer_snooze"));
+            return;
+        }
         if (at > System.currentTimeMillis()) {
             setAlarm(ctx, at, alarmIntent(ctx, "timer", id, "timer"));
-        } else if (System.currentTimeMillis() - at < 3600_000L) {
+        } else if (System.currentTimeMillis() - at < 3600_000L
+                && at != t.optLong("firedForDue", -1)) {
             setAlarm(ctx, System.currentTimeMillis() + 5000, alarmIntent(ctx, "timer", id, "timer"));
         }
     }

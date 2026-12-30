@@ -156,6 +156,7 @@ public class MainActivity extends Activity {
     private FrameLayout shell;
     private View reminderBanner;
     private String bannerType, bannerId;
+    private boolean bannerHandling = false; // v4.9 double-hide guard
     private boolean resumed = false;
     private static MainActivity instance;
     private boolean syncing = false;
@@ -171,7 +172,7 @@ public class MainActivity extends Activity {
     private boolean pendingOpenForm = false; // FAB create -> open add sheet
     private Dialog formDialog = null; // v4.0 edit/new form sheet
     private final LinearLayout[] tabViews = new LinearLayout[32];
-    private final ImageView[] tabIcons = new ImageView[32];
+    private final TextView[] tabIcons = new TextView[32];
     private final TextView[] tabLabels = new TextView[32];
     private final FrameLayout[] tabPills = new FrameLayout[32];
     private int previousTab = 0;
@@ -503,11 +504,11 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 28)
             bar.setOutlineSpotShadowColor(accentAlpha(0x66));
         Object[][] slots = {
-                {"今日", R.drawable.ic_today, 0},
-                {"规划", R.drawable.ic_calendar, 4},
-                {"专注", R.drawable.ic_timer, 23},
-                {"记录", R.drawable.ic_edit, 24},
-                {"全部", R.drawable.ic_grid, 25}};
+                {"今日", "\ue9b2", 0},       // home
+                {"规划", "\uebcc", 4},       // calendar_month
+                {"专注", "\ue425", 23},      // timer
+                {"记录", "\uf097", 24},      // edit
+                {"全部", "\ue9b0", 25}};     // grid_view
         for (Object[] slot : slots) {
             final String name = (String) slot[0];
             final int action = (Integer) slot[2];
@@ -515,8 +516,8 @@ public class MainActivity extends Activity {
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
             FrameLayout pill = new FrameLayout(this);
-            ImageView iv = icon((Integer) slot[1], FAINT, 22);
-            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(22), dp(22));
+            TextView iv = symbolIcon((String) slot[1], FAINT, 24);
+            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(26), dp(26));
             ivLp.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
             ivLp.topMargin = dp(7);
             pill.addView(iv, ivLp);
@@ -554,8 +555,8 @@ public class MainActivity extends Activity {
         fabBtn.setElevation(dpf(12f));
         if (Build.VERSION.SDK_INT >= 28)
             fabBtn.setOutlineSpotShadowColor(accentAlpha(0x99));
-        ImageView iv = icon(R.drawable.ic_plus, ON_ACCENT, 26);
-        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(26), dp(26));
+        TextView iv = symbolIcon("\ue145", ON_ACCENT, 30); // add
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(32), dp(32));
         ivLp.gravity = Gravity.CENTER;
         fabBtn.addView(iv, ivLp);
         feedback(fabBtn);
@@ -603,12 +604,12 @@ public class MainActivity extends Activity {
         sub.setPadding(dp(2), 0, dp(2), dp(16));
         sheet.addView(sub);
         Object[][] items = {
-                {"规划", R.drawable.ic_calendar_add, 0},
-                {"快捷提醒", R.drawable.ic_bell, 10},
-                {"记一笔账", R.drawable.ic_list, 13},
-                {"随手记", R.drawable.ic_edit, 15},
-                {"倒数日", R.drawable.ic_calendar, 14},
-                {"习惯打卡", R.drawable.ic_check, 11}};
+                {"规划", "\uef85", 0},        // calendar_add_on
+                {"快捷提醒", "\ue7f5", 10},   // notifications
+                {"记一笔账", "\ue850", 13},   // account_balance_wallet
+                {"随手记", "\uf1fc", 15},     // sticky_note_2
+                {"倒数日", "\uea5b", 14},     // hourglass_top
+                {"习惯打卡", "\ue2e6", 11}};  // task_alt
         LinearLayout gridRow = null;
         for (int i = 0; i < items.length; i++) {
             if (i % 3 == 0) {
@@ -627,9 +628,9 @@ public class MainActivity extends Activity {
             int color = moduleIconColor(act == 0 ? 4 : act);
             FrameLayout tile = new FrameLayout(this);
             tile.setBackground(rounded((color & 0x00FFFFFF) | 0x24000000, dp(15), 0));
-            ImageView iv = icon((Integer) it[1],
-                    darkenForContrast(color, CARD, 3.1), 22);
-            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(22), dp(22));
+            TextView iv = symbolIcon((String) it[1],
+                    darkenForContrast(color, CARD, 3.1), 24);
+            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(28), dp(28));
             ivLp.gravity = Gravity.CENTER;
             tile.addView(iv, ivLp);
             cell.addView(tile, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -671,7 +672,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < tabViews.length; i++) {
             if (tabViews[i] == null) continue;
             boolean active = i == root;
-            tabIcons[i].setColorFilter(active ? ON_ACCENT : FAINT);
+            tabIcons[i].setTextColor(active ? ON_ACCENT : FAINT);
             tabLabels[i].setTextColor(active ? ON_ACCENT : FAINT);
             applySans(tabLabels[i], active);
             tabPills[i].setBackground(active ? accentGradient(dp(28)) : null);
@@ -1371,17 +1372,33 @@ public class MainActivity extends Activity {
 
     /** Hide-for-now state for the foreground banner (X / swipe / back). */
     private boolean hideBannerForNow() {
-        if (reminderBanner == null || bannerType == null) return false;
-        String type = bannerType, id = bannerId;
-        dequeueEntry(type, id);
-        int brief = "test".equals(type) ? 1 : 5;
-        if ("test".equals(type)) Scheduler.snoozeTest(this);
-        else if ("timer".equals(type)) Scheduler.snoozeTimer(this, id, brief);
-        else Scheduler.snoozePlan(this, id, brief);
-        toast("先隐去，" + brief + " 分钟后再提醒你");
-        hideReminderBanner();
-        render();
-        showReminderBanner();
+        if (reminderBanner == null || bannerType == null || bannerHandling)
+            return false;
+        bannerHandling = true;
+        final String type = bannerType, id = bannerId;
+        // v4.9 crash fix: removing the banner + render() synchronously
+        // inside touch/back dispatch mutates the hierarchy mid-dispatch
+        // (reported 隐去闪退). Post to next frame; never throw out.
+        shell.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    dequeueEntry(type, id);
+                    int brief = "test".equals(type) ? 1 : 5;
+                    if ("test".equals(type)) Scheduler.snoozeTest(MainActivity.this);
+                    else if ("timer".equals(type))
+                        Scheduler.snoozeTimer(MainActivity.this, id, brief);
+                    else Scheduler.snoozePlan(MainActivity.this, id, brief);
+                    toast("先隐去，" + brief + " 分钟后再提醒你");
+                    hideReminderBanner();
+                    render();
+                    showReminderBanner();
+                } catch (Exception ignored) {
+                    hideReminderBanner();
+                } finally {
+                    bannerHandling = false;
+                }
+            }
+        });
         return true;
     }
 
@@ -1390,6 +1407,9 @@ public class MainActivity extends Activity {
     private void showReminderBanner() {
         if (shell == null || !resumed) return;
         JSONObject root = Store.load(this);
+        // v4.9: stale/hidden queue entries must not greet on every open
+        if (Store.pruneReminderQueue(root, System.currentTimeMillis()))
+            Store.save(this, root);
         final JSONObject entry = Store.peekReminder(root);
         hideReminderBanner();
         if (entry == null) return;
@@ -1414,8 +1434,8 @@ public class MainActivity extends Activity {
         head.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout bellWrap = new FrameLayout(this);
         bellWrap.setBackground(rounded(ACCENT_FILL, dp(12), 0));
-        ImageView bell = icon(R.drawable.ic_bell, ON_ACCENT, 17);
-        FrameLayout.LayoutParams bellLp = new FrameLayout.LayoutParams(dp(17), dp(17));
+        TextView bell = symbolIcon("\ue7f5", ON_ACCENT, 19); // notifications
+        FrameLayout.LayoutParams bellLp = new FrameLayout.LayoutParams(dp(22), dp(22));
         bellLp.gravity = Gravity.CENTER;
         bellWrap.addView(bell, bellLp);
         head.addView(bellWrap, new LinearLayout.LayoutParams(dp(34), dp(34)));
@@ -1439,16 +1459,8 @@ public class MainActivity extends Activity {
         close.setContentDescription("关闭提醒，5 分钟后再提醒");
         close.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                // Close = snooze briefly; the item stays pending, never expires.
-                dequeueEntry(type, id);
-                int brief = "test".equals(type) ? 1 : 5;
-                if ("test".equals(type)) Scheduler.snoozeTest(MainActivity.this);
-                else if ("timer".equals(type)) Scheduler.snoozeTimer(MainActivity.this, id, brief);
-                else Scheduler.snoozePlan(MainActivity.this, id, brief);
-                toast(brief + " 分钟后再提醒你");
-                hideReminderBanner();
-                render();
-                showReminderBanner();
+                // Close = hide for now (deferred, guarded); stays pending.
+                hideBannerForNow();
             }
         });
         head.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -1525,16 +1537,8 @@ public class MainActivity extends Activity {
                         || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
                     float dy = ev.getRawY() - downY;
                     if (dy < -dp(56)) {
-                        dequeueEntry(type, id);
-                        int brief = "test".equals(type) ? 1 : 5;
-                        if ("test".equals(type)) Scheduler.snoozeTest(MainActivity.this);
-                        else if ("timer".equals(type))
-                            Scheduler.snoozeTimer(MainActivity.this, id, brief);
-                        else Scheduler.snoozePlan(MainActivity.this, id, brief);
-                        toast("先隐去，" + brief + " 分钟后再提醒你");
-                        hideReminderBanner();
-                        render();
-                        showReminderBanner();
+                        v.animate().cancel();
+                        hideBannerForNow();
                     } else {
                         v.animate().translationY(0).alpha(1f)
                                 .setDuration(dur(220)).setInterpolator(appleEase()).start();
@@ -1596,9 +1600,16 @@ public class MainActivity extends Activity {
     }
 
     private void afterBannerAction() {
-        hideReminderBanner();
-        render();
-        showReminderBanner(); // next queued reminder, if any
+        // deferred: banner buttons also mutate hierarchy after click
+        shell.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    hideReminderBanner();
+                    render();
+                    showReminderBanner(); // next queued reminder, if any
+                } catch (Exception ignored) { hideReminderBanner(); }
+            }
+        });
     }
 
     /** Hero background v3.1: light cyan gradient + fine wave-contour
@@ -8362,7 +8373,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 4.8", new View.OnClickListener() {
+                "版本 4.9", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -8372,7 +8383,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v4.8", new View.OnClickListener() {
+                "v4.9", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -9335,6 +9346,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v4.9", "修隐去弹窗闪退：隐去/完成等操作改到下一帧执行，不再在触摸中途改界面。修打开就默认弹提醒：隐去后 5 分钟内不再冒头，过了时间的规划只提醒一次，旧提醒自动清理。图标换谷歌官方 Material Symbols 图标系统（底栏、新建、提醒），包体涨到正常 App 大小。"},
                 {"v4.8", "规划卡加描边，在浅色背景上看得清；过了时间统一说「还没做」，不再说过期逾期。弹出选择框全换新版组件：描边卡片行、渐变图标、副标题和箭头。提醒弹窗点外面或下滑就能先隐去，5 分钟后再提醒，不必非点按钮；前台横幅上滑也能隐去。"},
                 {"v4.7", "修输入框占位符又粗又大、光标压字：占位符改正常字重浅灰，输入后才变正文样式，光标改青色细条。加好看组件：全 App 统一内置思源黑体、空状态插画、柱状图渐变轨道加生长动画。包变大是字体资源，正常 App 大小。"},
                 {"v4.6", "组件统一美化：输入框聚焦青边、滑杆/开关/进度条渐变、空状态光晕插画、玻璃提示、弹窗圆角加大；设置数据页显示本地占用大小和记录条数，纯文本不占空间。"},
@@ -12605,6 +12617,29 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    private static Typeface symbolFont;
+    /** Google Material Symbols Rounded glyph (Apache-2.0, bundled full
+     *  variable font res/font/material_symbols.ttf) — the same icon
+     *  system Google/Meta-style apps ship, replacing hand-drawn vectors
+     *  on the most visible surfaces (nav, FAB, create sheet, banner). */
+    private TextView symbolIcon(String glyph, int tint, int sizeDp) {
+        TextView t = new TextView(this);
+        t.setText(glyph);
+        t.setTextSize(sizeDp);
+        t.setTextColor(tint);
+        t.setGravity(Gravity.CENTER);
+        t.setIncludeFontPadding(false);
+        t.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        try {
+            if (symbolFont == null)
+                symbolFont = getResources().getFont(R.font.material_symbols);
+            t.setTypeface(symbolFont);
+            if (Build.VERSION.SDK_INT >= 26)
+                t.setFontVariationSettings("'FILL' 0,'wght' 500,'opsz' 24");
+        } catch (Exception ignored) {}
+        return t;
+    }
+
     private ImageView icon(int resId, int tint, int sizeDp) {
         ImageView iv = new ImageView(this);
         // decorative: every icon sits beside text or inside a labelled
@@ -12810,15 +12845,14 @@ public class MainActivity extends Activity {
      *  consistent UI typeface on every phone instead of OEM defaults. */
     private void applySans(TextView t, boolean bold) {
         try {
-            if (bold) {
-                if (sansBold == null)
-                    sansBold = getResources().getFont(R.font.qingyou_sans_bold);
-                t.setTypeface(sansBold);
-            } else {
-                if (sansRegular == null)
-                    sansRegular = getResources().getFont(R.font.qingyou_sans);
-                t.setTypeface(sansRegular);
-            }
+            // v4.9: full Noto Sans SC variable font (OFL, wght 100-900,
+            // 30,890 glyphs) — real weight axis like big-company type
+            // systems instead of two static subsets.
+            if (sansRegular == null)
+                sansRegular = getResources().getFont(R.font.noto_sans_sc);
+            t.setTypeface(sansRegular);
+            if (Build.VERSION.SDK_INT >= 26)
+                t.setFontVariationSettings(bold ? "'wght' 700" : "'wght' 400");
         } catch (Exception ignored) {
             t.setTypeface(bold ? Typeface.create("sans-serif-medium", Typeface.BOLD)
                     : Typeface.DEFAULT);

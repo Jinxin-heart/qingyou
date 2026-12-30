@@ -4,6 +4,13 @@
 > 因此仓库从 v1.3 开始收录源码；以下为各版本的真实变更记录，不补造历史提交。
 > 从 v1.3 起，每个版本都会单独提交并打版本标记。
 
+## v4.9（2026-12-30，versionCode 36）
+
+- 紧急修「隐去弹出框闪退」：PopupActivity 隐去/完成/晚点/跳过与前台横幅隐去/按钮，全部改为 claim 后 post 到下一帧执行，不再在触摸/点击分发中途 finish()/setContentView()/render() 改界面层级；加防重复处理与异常兜底（失败也干净退出）
+- 修「打开就默认有一个提醒」：根因是 rescheduleAll 每次打开都重排、且忽略 snoozedUntil，过了时间的规划每次打开 5 秒后重弹。现隐去期间只排隐去闹钟；逾期规划/快捷提醒只响一次（firedForDue 标记）；提醒队列打开时清理失效条目（已删/已跳过/隐去中/测试超 10 分钟/超 24 小时）
+- 大厂组件：引入谷歌官方 Material Symbols Rounded 图标字体（Apache-2.0，完整可变字体约 15MB，res/font/material_symbols.ttf），底栏五 Tab、新建 FAB、新建面板、前台横幅与锁屏弹窗铃铛换官方图标字形（FILL/wght/opsz 可变轴）；另引入 Noto Sans SC 完整可变字体（OFL，wght 100–900，30,890 字形）作 UI 字体真字重轴；包体由 9.3MB 涨到正常 App 大小。调研结论：Material Components Views 库手动管线可引入但需 AppCompat 改造与约 20 个 AAR 闭包（PoC 级工作量），Compose 需迁 Gradle+Kotlin，Meta 无公开视觉组件库、Apple SF 字体/图标禁止打包进 Android——本版先落官方图标系统+既有 M3/HIG 规范自绘组件
+- 资源许可见 ASSETS-LICENSE.md
+
 ## v4.8（2026-12-30，versionCode 35）
 
 - 规划卡描边（用户截图）：cardBg 描边加强（1.2dp 青灰），今日安排卡在浅色氛围背景上轮廓清晰；过了时间的规划卡用暖红描边区分。英雄卡/其余卡片同体系

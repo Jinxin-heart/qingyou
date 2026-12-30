@@ -57,6 +57,10 @@ public class ReminderReceiver extends BroadcastReceiver {
         } else if ("timer".equals(type)) {
             JSONObject t = Store.findTimer(root, id);
             if (t == null || Store.isSkippedState(t)) return;
+            if (!"advance".equals(kind)) {
+                try { t.put("firedForDue", t.optLong("triggerAt")); } catch (Exception ignored) {}
+                Store.save(ctx, root);
+            }
             title = "⏰ " + t.optString("title", "快捷提醒");
             body = "时间到了：" + t.optString("title", "快捷提醒")
                     + (t.optInt("intervalMinutes", 0) > 0
@@ -64,6 +68,10 @@ public class ReminderReceiver extends BroadcastReceiver {
         } else {
             JSONObject p = Store.findPlan(root, id);
             if (p == null || Store.isSkippedState(p)) return;
+            if (!"advance".equals(kind)) {
+                try { p.put("firedForDue", p.optLong("due")); } catch (Exception ignored) {}
+                Store.save(ctx, root);
+            }
             if ("advance".equals(kind)) {
                 title = "提前提醒：" + p.optString("title");
                 body = Store.fmtDateTime(p.optLong("due")) + " · "
