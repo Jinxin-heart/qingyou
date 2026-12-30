@@ -681,13 +681,24 @@ public class MainActivity extends Activity {
         View all = findTagged(region, "heroNextAll");
         if (all != null) all.setVisibility(
                 realCount > 2 ? View.VISIBLE : View.GONE);
+        // v5.9: next box only when there ARE next tasks, sized to
+        // actual rows (1 or 2). No empty framed land. Toggling
+        // visibility in place: same views, no rebuild, no fade.
+        View nextBoxView = findTagged(region, "heroNextBox");
+        if (nextBoxView != null) nextBoxView.setVisibility(
+                nextCount > 0 ? View.VISIBLE : View.GONE);
+        View nextDiv = findTagged(region, "heroNextDiv");
+        if (nextDiv != null) nextDiv.setVisibility(
+                nextCount > 1 ? View.VISIBLE : View.GONE);
         for (int i = 0; i < 2; i++) {
             View row = findTagged(region, "heroNextRow" + i);
             if (row instanceof LinearLayout) {
+                row.setVisibility(i < nextCount
+                        ? View.VISIBLE : View.GONE);
                 JSONObject nx = i < nextCount
                         ? nextItems.get(nextFrom + i) : null;
                 fillHeroNextSlot((LinearLayout) row, nx,
-                        i == 0 ? nextEmpty : "", now, heroInk, heroSub);
+                        "", now, heroInk, heroSub);
             }
         }
         // ---- timeline in place ----
@@ -2653,7 +2664,8 @@ public class MainActivity extends Activity {
         box.setPadding(dp(14), dp(10), dp(14), dp(6));
         LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(16) + dp(44) + heroH(48) * 2 + dp(1));
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        box.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
         boxLp.setMargins(0, dp(12), 0, dp(2));
         box.setLayoutParams(boxLp);
         LinearLayout headRow = new LinearLayout(this);
@@ -2680,14 +2692,16 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 2; i++) {
             if (i > 0) {
                 View div = new View(this);
+                div.setTag("heroNextDiv");
+                div.setVisibility(count > 1 ? View.VISIBLE : View.GONE);
                 div.setBackgroundColor(darkMode ? 0x33FFFFFF : 0x1F0B6B6B);
                 box.addView(div, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
             }
             LinearLayout row = heroNextSlot(i, heroInk, heroSub);
+            row.setVisibility(i < count ? View.VISIBLE : View.GONE);
             JSONObject nx = i < count ? items.get(from + i) : null;
-            fillHeroNextSlot(row, nx,
-                    i == 0 ? emptyText : "", now, heroInk, heroSub);
+            fillHeroNextSlot(row, nx, "", now, heroInk, heroSub);
             box.addView(row, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, heroH(48)));
         }
@@ -9702,7 +9716,7 @@ applySans(meta, overdue);
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 5.8", new View.OnClickListener() {
+                "版本 5.9", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -9712,7 +9726,7 @@ applySans(meta, overdue);
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v5.8", new View.OnClickListener() {
+                "v5.9", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -9720,7 +9734,7 @@ applySans(meta, overdue);
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v5.8 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v5.9 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -10675,6 +10689,7 @@ applySans(meta, overdue);
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v5.9", "「接下来」框只在真的有接下来任务时才出现，有几件显示几行；没有下一件或今天都完成时不再框出一块空地，英雄卡变紧凑。"},
                 {"v5.8", "今天还没有安排时英雄卡变简洁：一句话加新建按钮，不再显示大大的 0 件和空的接下来框；有安排和全部完成时高度不变，完成不跳动。"},
                 {"v5.7", "勾选不再闪：点完成立刻原地变状态，英雄卡、接下来和清单只改文字颜色，不再整块刷新淡入。"},
                 {"v5.6", "英雄卡大数字秒数实时跳动：还没到显示还有几分几秒，过了显示已过几分几秒，不用刷新页面；今日时间轴的现在标记也跟着走。"},
