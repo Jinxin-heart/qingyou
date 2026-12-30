@@ -53,7 +53,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         String body;
         if ("test".equals(type)) {
             title = "⏰ 测试提醒";
-            body = "这是青悠记的测试提醒，弹窗和通知都正常就说明提醒链路没问题。";
+            body = "这是青悠记的测试提醒，看到这一条就说明提醒链路没问题。";
         } else if ("timer".equals(type)) {
             JSONObject t = Store.findTimer(root, id);
             if (t == null || Store.isSkippedState(t)) return;
@@ -85,26 +85,33 @@ public class ReminderReceiver extends BroadcastReceiver {
             }
         }
 
-        Scheduler.showNotification(ctx, type, id, kind, title, body);
-
+        // v5.1: exactly ONE surface per reminder (user: 弹窗和通知
+        // 出现一个就行，两个都出现不好取消).
+        // - foreground: in-app banner only, no notification;
+        // - background + popup on: full-screen popup only — the
+        //   notification is just the full-screen-intent launch
+        //   mechanism and PopupActivity cancels it the moment the
+        //   popup opens; if the popup cannot open, the notification
+        //   remains as the single fallback surface;
+        // - popup off / advance: notification only.
         if (!"advance".equals(kind) && Store.popupOn(Store.settings(ctx))) {
-            // Queue it: reminders that fire close together are handled one
-            // by one, so the second never expires while the first is open.
             JSONObject qRoot = Store.load(ctx);
             Store.enqueueReminder(qRoot, type, id, kind, title, body,
                     System.currentTimeMillis());
             Store.save(ctx, qRoot);
             if (MainActivity.deliverReminderInApp()) {
-                // App in foreground: dismissible in-app banner, no takeover.
+                Scheduler.cancelNotification(ctx, type, id);
             } else if (PopupActivity.refreshQueueBadge()) {
-                // Popup already open for an earlier reminder; it will show
-                // this one next after the current is handled.
+                Scheduler.cancelNotification(ctx, type, id);
             } else {
+                Scheduler.showNotification(ctx, type, id, kind, title, body);
                 try {
                     ctx.startActivity(Scheduler.popupIntent(ctx, type, id, kind));
                 } catch (Exception ignored) {
                 }
             }
+        } else {
+            Scheduler.showNotification(ctx, type, id, kind, title, body);
         }
         WidgetProvider.updateAll(ctx);
     }

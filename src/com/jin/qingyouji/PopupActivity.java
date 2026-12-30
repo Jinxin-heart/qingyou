@@ -128,7 +128,7 @@ public class PopupActivity extends Activity {
                     .scaleX(0.45f).scaleY(0.45f).alpha(0f)
                     .setDuration(180)
                     .setInterpolator(new android.view.animation
-                            .PathInterpolator(0.32f, 0.72f, 0f, 1f))
+                            .PathInterpolator(0.55f, 0f, 1f, 0.45f))
                     .withEndAction(finishHide).start();
         }
     }
@@ -169,7 +169,7 @@ public class PopupActivity extends Activity {
             card.animate().cancel();
             card.animate().translationY(dp(60)).alpha(0f).setDuration(160)
                     .setInterpolator(new android.view.animation
-                            .PathInterpolator(0.32f, 0.72f, 0f, 1f))
+                            .PathInterpolator(0.55f, 0f, 1f, 0.45f))
                     .withEndAction(go).start();
         }
     }
@@ -228,6 +228,10 @@ public class PopupActivity extends Activity {
     private void buildUi() {
         handled = false;
         shownAt = System.currentTimeMillis();
+        // v5.1 single surface: the popup is showing, so its
+        // notification (the full-screen launch mechanism) goes away.
+        // Handling/hiding also cancels via Scheduler paths.
+        Scheduler.cancelNotification(this, type, id);
 
         JSONObject root = Store.load(this);
         final JSONObject settings = Store.settings(root);
@@ -241,7 +245,7 @@ public class PopupActivity extends Activity {
         String detail = "";
         if ("test".equals(type)) {
             title = "测试提醒";
-            detail = "提醒链路正常：闹钟触发、通知和弹窗都到了。\n点「" + Store.labelDo(settings) + "」关闭；点外面先隐去，1 分钟后再提醒。";
+            detail = "提醒链路正常：闹钟触发，提醒到了。\n点「" + Store.labelDo(settings) + "」关闭；点外面先隐去，1 分钟后再提醒。";
         } else if ("timer".equals(type)) {
             JSONObject t = Store.findTimer(root, id);
             if (t != null) {
@@ -286,7 +290,7 @@ public class PopupActivity extends Activity {
         popupCard = card;
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setPadding(dp(26), dp(30), dp(26), dp(24));
+        card.setPadding(dp(24), dp(22), dp(24), dp(18));
         GradientDrawable cardBg = new GradientDrawable();
         cardBg.setColor(dark ? 0xFF16232A : Color.WHITE);
         cardBg.setCornerRadius(dp(30));
@@ -354,7 +358,7 @@ public class PopupActivity extends Activity {
         // Google Material Symbols Rounded (Apache-2.0), bundled full font
         TextView bellIcon = new TextView(this);
         bellIcon.setText("\ue7f5"); // notifications
-        bellIcon.setTextSize(36);
+        bellIcon.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 36);
         bellIcon.setTextColor(onAccent);
         bellIcon.setGravity(Gravity.CENTER);
         bellIcon.setIncludeFontPadding(false);
@@ -366,7 +370,7 @@ public class PopupActivity extends Activity {
         FrameLayout.LayoutParams bellLp = new FrameLayout.LayoutParams(dp(44), dp(44));
         bellLp.gravity = Gravity.CENTER;
         bellWrap.addView(bellIcon, bellLp);
-        LinearLayout.LayoutParams bellWrapLp = new LinearLayout.LayoutParams(dp(76), dp(76));
+        LinearLayout.LayoutParams bellWrapLp = new LinearLayout.LayoutParams(dp(64), dp(64));
         bellWrapLp.gravity = Gravity.CENTER_HORIZONTAL;
         card.addView(bellWrap, bellWrapLp);
 
@@ -392,7 +396,7 @@ public class PopupActivity extends Activity {
         // close X: brief snooze, item stays pending (never expires unseen)
         TextView closeX = new TextView(this);
         closeX.setText("✕");
-        closeX.setTextSize(17);
+        closeX.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 17);
         closeX.setTextColor(dark ? 0xFF9DB3AF : 0xFF52665F);
         closeX.setGravity(Gravity.CENTER);
         GradientDrawable closeBg = new GradientDrawable();
@@ -416,6 +420,8 @@ public class PopupActivity extends Activity {
         titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         titleView.setTextColor(dark ? 0xFFE8F1EF : 0xFF1C2E2C);
         titleView.setGravity(Gravity.CENTER);
+        titleView.setMaxLines(2);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titleView.setPadding(0, dp(6), 0, dp(8));
         card.addView(titleView);
 
@@ -425,7 +431,9 @@ public class PopupActivity extends Activity {
         detailView.setTextColor(dark ? 0xFF9DB3AF : 0xFF52665F);
         detailView.setGravity(Gravity.CENTER);
         detailView.setLineSpacing(dp(3), 1f);
-        detailView.setPadding(0, 0, 0, dp(24));
+        detailView.setMaxLines(4);
+        detailView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        detailView.setPadding(0, 0, 0, dp(18));
         card.addView(detailView);
 
         card.addView(makeButton(Store.labelDo(settings), true, new View.OnClickListener() {
@@ -490,7 +498,7 @@ public class PopupActivity extends Activity {
         card.setTranslationY(dp(18));
         card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0)
-                .setDuration(reduceMotion ? 0 : 220)
+                .setDuration(reduceMotion ? 0 : 320)
                 .withEndAction(new Runnable() {
                     @Override public void run() {
                         card.setLayerType(View.LAYER_TYPE_NONE, null);
@@ -533,6 +541,9 @@ public class PopupActivity extends Activity {
         TextView b = new TextView(this);
         b.setGravity(Gravity.CENTER);
         b.setSingleLine(true);
+        b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        b.setAutoSizeTextTypeUniformWithConfiguration(13, 17, 1,
+                android.util.TypedValue.COMPLEX_UNIT_SP);
         b.setText(text);
         b.setTextSize(16.5f);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
