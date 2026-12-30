@@ -121,6 +121,11 @@ public class MainActivity extends Activity {
     private String allCategory = "全部";
     private boolean allImportantFirst = false;
     private Calendar displayedMonth;
+    private long healthDay = 0;
+    private String editWorkoutId = null;
+    private boolean timerCountdownMode = false;
+    private String timerDraftTitle = "";
+    private int timerDraftMinutes = 25;
     private int monthAnimDir = 0;
     private long selectedDay;
 
@@ -390,6 +395,11 @@ public class MainActivity extends Activity {
         else if (currentTab == 1) renderCalendarStats(root);
         else if (currentTab == 2) renderTimers(root);
         else if (currentTab == 4) renderAll(root);
+        else if (currentTab == 5) renderHealth(root);
+        else if (currentTab == 6) renderGym(root);
+        else if (currentTab == 7) renderStudy(root);
+        else if (currentTab == 8) renderDiary(root);
+        else if (currentTab == 9) renderFocusTimer(root);
         else renderSettings(root);
         lastRenderedTab = currentTab;
         if (monthAnimDir != 0 && content.getChildCount() > 0) {
@@ -567,6 +577,7 @@ public class MainActivity extends Activity {
         }
         hero.addView(track);
         content.addView(hero);
+        addWorkbenchOverview(root, progress, focus, now);
 
         // short timer quick chips
         content.addView(sectionTitle("短时提醒"));
@@ -720,6 +731,1202 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { showTimerDialog(presetTitle, presetMinutes); }
         });
         parent.addView(chip);
+    }
+
+    // ---------- 工作台 (v1.7, local-only adaptation) ----------
+
+    private void saveAndRender(JSONObject root) {
+        Store.save(this, root);
+        render();
+    }
+
+    private void subPageHead(String title, String sub) {
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, dp(8), 0, dp(14));
+        TextView back = tv("‹", 26, TEAL_DEEP, true);
+        back.setGravity(Gravity.CENTER);
+        back.setPadding(0, 0, 0, dp(3));
+        back.setBackground(ripple(rounded(SOFT2, dp(20), 0), accentAlpha(0x1A)));
+        feedback(back);
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { switchTab(0); }
+        });
+        head.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(14), 0, 0, 0);
+        TextView t = tv(title, 25, INK, true);
+        t.setPadding(0, 0, 0, 0);
+        texts.addView(t);
+        TextView s = tv(sub, 13, MUTED, false);
+        s.setPadding(0, dp(2), 0, 0);
+        texts.addView(s);
+        head.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        content.addView(head);
+    }
+
+    private View ringView(final float frac) {
+        View v = new View(this) {
+            @Override protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                float size = Math.min(getWidth(), getHeight());
+                float stroke = dp(8);
+                android.graphics.RectF rect = new android.graphics.RectF(
+                        stroke / 2, stroke / 2, size - stroke / 2, size - stroke / 2);
+                Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+                bg.setStyle(Paint.Style.STROKE);
+                bg.setStrokeWidth(stroke);
+                bg.setColor(SOFT2);
+                canvas.drawArc(rect, 0, 360, false, bg);
+                Paint fg = new Paint(Paint.ANTI_ALIAS_FLAG);
+                fg.setStyle(Paint.Style.STROKE);
+                fg.setStrokeWidth(stroke);
+                fg.setStrokeCap(Paint.Cap.ROUND);
+                fg.setColor(TEAL);
+                canvas.drawArc(rect, -90, 360f * Math.max(0f, Math.min(1f, frac)),
+                        false, fg);
+                Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+                tp.setColor(INK);
+                tp.setTextAlign(Paint.Align.CENTER);
+                tp.setTextSize(dp(15));
+                tp.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                canvas.drawText(Math.round(frac * 100) + "%", size / 2,
+                        size / 2 + dp(5), tp);
+            }
+        };
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(72), dp(72)));
+        return v;
+    }
+
+    private View barChart(int[] values, String[] labels) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.HORIZONTAL);
+        wrap.setGravity(Gravity.BOTTOM);
+        int max = 1;
+        for (int v : values) max = Math.max(max, v);
+        for (int i = 0; i < values.length; i++) {
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            TextView num = tv(values[i] > 0 ? String.valueOf(values[i]) : "", 11, MUTED, true);
+            num.setGravity(Gravity.CENTER);
+            col.addView(num);
+            View bar = new View(this);
+            int h = dp(6) + (int) (dp(44) * (values[i] / (float) max));
+            bar.setBackground(rounded(i == values.length - 1 ? TEAL : accentAlpha(0x66),
+                    dp(5), 0));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(18), h);
+            blp.setMargins(0, dp(4), 0, dp(6));
+            blp.gravity = Gravity.CENTER_HORIZONTAL;
+            col.addView(bar, blp);
+            TextView lab = tv(labels[i], 11, FAINT, false);
+            lab.setGravity(Gravity.CENTER);
+            col.addView(lab);
+            wrap.addView(col, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        return wrap;
+    }
+
+    private String countdownText(long due, long now) {
+        long diff = due - now;
+        if (diff <= 0) return "已到时间";
+        long mins = diff / 60000;
+        if (mins < 60) return "还有 " + Math.max(1, mins) + " 分钟";
+        if (mins < 24 * 60) return "还有 " + (mins / 60) + " 小时"
+                + (mins % 60 > 0 ? " " + (mins % 60) + " 分" : "");
+        return "还有 " + (mins / (24 * 60)) + " 天";
+    }
+
+    private void addWorkbenchOverview(final JSONObject root, float progress,
+                                      List<JSONObject> focus, long now) {
+        content.addView(sectionTitle("工作台"));
+        LinearLayout card = cardLayout();
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(ringView(progress));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(16), 0, 0, 0);
+        if (!focus.isEmpty()) {
+            JSONObject next = focus.get(0);
+            TextView t1 = tv((next.optLong("due") <= now ? "当前 · " : "下一件 · ")
+                    + next.optString("title"), 16, INK, true);
+            t1.setPadding(0, 0, 0, 0);
+            t1.setMaxLines(1);
+            t1.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            texts.addView(t1);
+            TextView t2 = tv(Store.fmtDateTime(next.optLong("due")) + " · "
+                    + countdownText(next.optLong("due"), now), 13, TEAL_DEEP, true);
+            t2.setPadding(0, dp(3), 0, 0);
+            texts.addView(t2);
+        } else {
+            TextView t1 = tv("今天没有待办了", 16, INK, true);
+            t1.setPadding(0, 0, 0, 0);
+            texts.addView(t1);
+            TextView t2 = tv("记录一下健康，或者写一句复盘", 13, MUTED, false);
+            t2.setPadding(0, dp(3), 0, 0);
+            texts.addView(t2);
+        }
+        JSONObject todayHealth = Store.healthForDay(root, now);
+        String healthLine = "睡眠 " + fmtSleep(todayHealth) + " · 步数 "
+                + (todayHealth != null && todayHealth.optInt("steps") > 0
+                ? todayHealth.optInt("steps") : "—")
+                + " · 喝水 " + (todayHealth == null ? 0 : todayHealth.optInt("water")) + " 杯"
+                + " · 体重 " + (todayHealth != null && todayHealth.optDouble("weight") > 0
+                ? trimNum(todayHealth.optDouble("weight")) + "kg" : "—");
+        TextView t3 = tv(healthLine, 12.5f, MUTED, false);
+        t3.setPadding(0, dp(6), 0, 0);
+        t3.setMaxLines(1);
+        t3.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(t3);
+        top.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(top);
+        // week completion mini chart
+        int[] week = new int[7];
+        String[] labels = new String[7];
+        long startToday = Store.startOfDay(now);
+        for (int i = 0; i < 7; i++) {
+            long day = startToday - (6 - i) * 24L * 3600 * 1000;
+            labels[i] = Store.weekdayName(Store.dowMon1(Store.cal(day))).substring(1);
+            JSONArray hist = Store.history(root);
+            for (int j = 0; j < hist.length(); j++) {
+                JSONObject h = hist.optJSONObject(j);
+                if (h != null && Store.ST_DONE.equals(Store.historyStatus(h))
+                        && Store.startOfDay(h.optLong("completedAt")) == day) week[i]++;
+            }
+        }
+        TextView weekTitle = tv("本周完成", 12.5f, MUTED, true);
+        weekTitle.setPadding(0, dp(14), 0, dp(4));
+        card.addView(weekTitle);
+        card.addView(barChart(week, labels));
+        content.addView(card);
+
+        JSONObject activeT = Store.activeTimer(root);
+        if (activeT != null) {
+            boolean cd = "countdown".equals(activeT.optString("mode"));
+            long shown = cd ? Math.max(0, (activeT.optLong("endsAt") - now) / 1000)
+                    : activeElapsedSec(activeT, now);
+            LinearLayout banner = cardLayout();
+            banner.setBackground(ripple(gradient(ACCENT_A, ACCENT_B, dp(24)), 0x33FFFFFF));
+            TextView bt = tv((cd ? "倒计时中 · " : "计时中 · ")
+                    + activeT.optString("title") + "  " + fmtDuration(shown),
+                    16, Color.WHITE, true);
+            bt.setPadding(0, 0, 0, 0);
+            banner.addView(bt);
+            TextView bs = tv("点这里查看 / 结束确认", 12.5f, 0xE6FFFFFF, false);
+            bs.setPadding(0, dp(3), 0, 0);
+            banner.addView(bs);
+            feedback(banner);
+            banner.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { switchTab(9); }
+            });
+            content.addView(banner);
+        }
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.addView(entryCard(R.drawable.ic_moon, "健康", healthSub(root, now), 5));
+        row1.addView(entryCard(R.drawable.ic_activity, "健身", gymSub(root, now), 6));
+        content.addView(row1);
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.addView(entryCard(R.drawable.ic_list, "学习", studySub(root, now), 7));
+        JSONObject diary = Store.diaryForDay(root, now);
+        row2.addView(entryCard(R.drawable.ic_edit, "每日复盘",
+                diary == null ? "今天还没写" : diary.optString("mood") + " 已记录", 8));
+        content.addView(row2);
+        LinearLayout row3 = new LinearLayout(this);
+        row3.setOrientation(LinearLayout.HORIZONTAL);
+        JSONObject activeT2 = Store.activeTimer(root);
+        row3.addView(entryCard(R.drawable.ic_timer, "行为计时",
+                activeT2 == null ? "正计时 / 倒计时，统计投入时长"
+                        : "计时中 · " + activeT2.optString("title"), 9));
+        View spacerCard = new View(this);
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(0, 1, 1f);
+        spLp.setMargins(dp(4), 0, dp(4), 0);
+        spacerCard.setLayoutParams(spLp);
+        row3.addView(spacerCard);
+        content.addView(row3);
+    }
+
+    private View entryCard(int iconRes, String title, String sub, final int tab) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(15), dp(16), dp(15));
+        card.setBackground(ripple(rounded(CARD, dp(22), 0), accentAlpha(0x1A)));
+        card.setElevation(dp(2));
+        FrameLayout iconWrap = new FrameLayout(this);
+        iconWrap.setBackground(rounded(SOFT, dp(18), 0));
+        ImageView iv = icon(iconRes, TEAL, 20);
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(20), dp(20));
+        ivLp.gravity = Gravity.CENTER;
+        iconWrap.addView(iv, ivLp);
+        card.addView(iconWrap, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        TextView t = tv(title, 15.5f, INK, true);
+        t.setPadding(0, dp(9), 0, 0);
+        card.addView(t);
+        TextView s = tv(sub, 12, MUTED, false);
+        s.setPadding(0, dp(2), 0, 0);
+        s.setMaxLines(1);
+        s.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        card.addView(s);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(dp(4), 0, dp(4), dp(10));
+        card.setLayoutParams(lp);
+        feedback(card);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { switchTab(tab); }
+        });
+        return card;
+    }
+
+    private String fmtSleep(JSONObject h) {
+        if (h == null || h.optInt("sleepMin") <= 0) return "—";
+        int m = h.optInt("sleepMin");
+        return (m / 60) + "h" + (m % 60 > 0 ? (m % 60) + "m" : "");
+    }
+
+    private String trimNum(double v) {
+        return v == Math.floor(v) ? String.valueOf((long) v)
+                : String.valueOf(Math.round(v * 10) / 10.0);
+    }
+
+    private String healthSub(JSONObject root, long now) {
+        JSONObject h = Store.healthForDay(root, now);
+        if (h == null) return "点进来记录今天";
+        return "喝水 " + h.optInt("water") + " 杯 · 睡眠 " + fmtSleep(h);
+    }
+
+    private String gymSub(JSONObject root, long now) {
+        int[] stats = Store.workoutWeekStats(root, now);
+        return "本周 " + stats[0] + " 次 · " + stats[1] + " 分钟";
+    }
+
+    private String studySub(JSONObject root, long now) {
+        JSONArray courses = Store.courses(root);
+        if (courses.length() == 0) return "添加课程或目标";
+        JSONObject c = courses.optJSONObject(0);
+        String s = c.optString("title") + " " + Store.coursePercent(c) + "%";
+        if (c.optLong("examAt") > 0) {
+            long d = Store.daysUntil(c.optLong("examAt"), now);
+            s += d >= 0 ? " · 还剩 " + d + " 天" : " · 已到期";
+        }
+        return s;
+    }
+
+    private EditText numInput(String hint, String value, boolean decimal) {
+        EditText e = modernInput(hint, value, 16, false);
+        e.setSingleLine(true);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER
+                | (decimal ? InputType.TYPE_NUMBER_FLAG_DECIMAL : 0));
+        e.setBackground(rounded(SOFT2, dp(14), 0));
+        e.setPadding(dp(14), dp(11), dp(14), dp(11));
+        return e;
+    }
+
+    private EditText textInput(String hint, String value) {
+        EditText e = modernInput(hint, value, 16, false);
+        e.setSingleLine(true);
+        e.setBackground(rounded(SOFT2, dp(14), 0));
+        e.setPadding(dp(14), dp(11), dp(14), dp(11));
+        return e;
+    }
+
+    private double parseNum(EditText e, double def) {
+        try {
+            return Double.parseDouble(e.getText().toString().trim());
+        } catch (Exception ex) {
+            return def;
+        }
+    }
+
+    private LinearLayout btnRow(View... btns) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(14), 0, 0);
+        for (int i = 0; i < btns.length; i++) {
+            if (i > 0) {
+                View gap = new View(this);
+                row.addView(gap, new LinearLayout.LayoutParams(dp(10), 1));
+            }
+            row.addView(btns[i]);
+        }
+        return row;
+    }
+
+    // ---------- 健康 ----------
+
+    private void renderHealth(final JSONObject root) {
+        final long now = System.currentTimeMillis();
+        if (healthDay == 0) healthDay = Store.startOfDay(now);
+        subPageHead("健康记录", "睡眠、步数、喝水、体重，只存本地");
+        final JSONObject h = Store.healthForDay(root, healthDay);
+
+        LinearLayout card = formCard();
+        LinearLayout dayRow = new LinearLayout(this);
+        dayRow.setOrientation(LinearLayout.HORIZONTAL);
+        dayRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView prev = tv("‹ 前一天", 13.5f, TEAL, true);
+        prev.setPadding(dp(10), dp(7), dp(10), dp(7));
+        prev.setBackground(ripple(rounded(SOFT2, dp(15), 0), accentAlpha(0x14)));
+        feedback(prev);
+        prev.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                healthDay -= 24L * 3600 * 1000; render();
+            }
+        });
+        dayRow.addView(prev);
+        TextView dayTitle = tv(Store.fmtDate(healthDay)
+                + (Store.sameDay(healthDay, now) ? " · 今天" : ""), 16, INK, true);
+        dayTitle.setGravity(Gravity.CENTER);
+        dayTitle.setPadding(0, 0, 0, 0);
+        dayRow.addView(dayTitle, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView next = tv("后一天 ›", 13.5f,
+                Store.sameDay(healthDay, now) ? FAINT : TEAL, true);
+        next.setPadding(dp(10), dp(7), dp(10), dp(7));
+        next.setBackground(ripple(rounded(SOFT2, dp(15), 0), accentAlpha(0x14)));
+        feedback(next);
+        next.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (healthDay < Store.startOfDay(now)) {
+                    healthDay += 24L * 3600 * 1000; render();
+                }
+            }
+        });
+        dayRow.addView(next);
+        card.addView(dayRow);
+
+        // water quick +/- 
+        card.addView(formLabel("喝水（杯）"));
+        LinearLayout waterRow = new LinearLayout(this);
+        waterRow.setOrientation(LinearLayout.HORIZONTAL);
+        waterRow.setGravity(Gravity.CENTER_VERTICAL);
+        waterRow.addView(stepButton("−", new View.OnClickListener() {
+            @Override public void onClick(View v) { adjustWater(root, -1); }
+        }));
+        TextView waterNum = tv(String.valueOf(h == null ? 0 : h.optInt("water")),
+                22, INK, true);
+        waterNum.setGravity(Gravity.CENTER);
+        waterNum.setPadding(0, 0, 0, 0);
+        waterRow.addView(waterNum, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        waterRow.addView(stepButton("＋", new View.OnClickListener() {
+            @Override public void onClick(View v) { adjustWater(root, 1); }
+        }));
+        card.addView(waterRow);
+        card.addView(btnRow(pillButton(R.drawable.ic_drop, "喝了一杯 +1", true,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { adjustWater(root, 1); }
+                })));
+
+        card.addView(formLabel("睡眠时长（小时，如 7.5）"));
+        final EditText sleepIn = numInput("例如 7.5",
+                h != null && h.optInt("sleepMin") > 0
+                        ? trimNum(h.optInt("sleepMin") / 60.0) : "", true);
+        card.addView(sleepIn);
+        card.addView(formLabel("步数"));
+        final EditText stepsIn = numInput("例如 8000",
+                h != null && h.optInt("steps") > 0
+                        ? String.valueOf(h.optInt("steps")) : "", false);
+        card.addView(stepsIn);
+        card.addView(formLabel("体重（kg）"));
+        final EditText weightIn = numInput("例如 65.5",
+                h != null && h.optDouble("weight") > 0
+                        ? trimNum(h.optDouble("weight")) : "", true);
+        card.addView(weightIn);
+        card.addView(btnRow(pillButton(R.drawable.ic_check, "保存这一天", true,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        JSONObject rec = Store.upsertHealth(root, healthDay);
+                        try {
+                            rec.put("sleepMin", (int) Math.round(
+                                    Math.max(0, Math.min(24, parseNum(sleepIn, 0))) * 60));
+                            rec.put("steps", (int) Math.max(0,
+                                    Math.min(200000, parseNum(stepsIn, 0))));
+                            rec.put("weight", Math.max(0,
+                                    Math.min(500, parseNum(weightIn, 0))));
+                        } catch (Exception ignored) {}
+                        toast("已保存");
+                        saveAndRender(root);
+                    }
+                })));
+        content.addView(card);
+
+        content.addView(sectionTitle("近 7 天喝水"));
+        LinearLayout chartCard = cardLayout();
+        int[] vals = new int[7];
+        String[] labels = new String[7];
+        long startToday = Store.startOfDay(now);
+        for (int i = 0; i < 7; i++) {
+            long day = startToday - (6 - i) * 24L * 3600 * 1000;
+            JSONObject rec = Store.healthForDay(root, day);
+            vals[i] = rec == null ? 0 : rec.optInt("water");
+            labels[i] = Store.weekdayName(Store.dowMon1(Store.cal(day))).substring(1);
+        }
+        chartCard.addView(barChart(vals, labels));
+        content.addView(chartCard);
+
+        content.addView(sectionTitle("历史（点按编辑）"));
+        JSONArray arr = Store.health(root);
+        boolean any = false;
+        for (int i = arr.length() - 1; i >= 0; i--) {
+            final JSONObject rec = arr.optJSONObject(i);
+            if (rec == null) continue;
+            any = true;
+            LinearLayout rowCard = cardLayout();
+            TextView t = tv(Store.fmtDate(rec.optLong("date")), 15.5f, INK, true);
+            t.setPadding(0, 0, 0, 0);
+            rowCard.addView(t);
+            TextView s = tv("睡眠 " + fmtSleep(rec) + " · 步数 "
+                    + (rec.optInt("steps") > 0 ? rec.optInt("steps") : "—")
+                    + " · 喝水 " + rec.optInt("water") + " 杯 · 体重 "
+                    + (rec.optDouble("weight") > 0
+                    ? trimNum(rec.optDouble("weight")) + "kg" : "—"), 13, MUTED, false);
+            s.setPadding(0, dp(3), 0, 0);
+            rowCard.addView(s);
+            feedback(rowCard);
+            rowCard.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    healthDay = rec.optLong("date");
+                    render();
+                    if (pageScroll != null) pageScroll.smoothScrollTo(0, 0);
+                }
+            });
+            content.addView(rowCard);
+        }
+        if (!any) content.addView(emptyCard(R.drawable.ic_moon,
+                "还没有健康记录", "从今天开始，喝一杯水点一下 +1"));
+    }
+
+    private void adjustWater(JSONObject root, int delta) {
+        JSONObject rec = Store.upsertHealth(root, healthDay);
+        try {
+            rec.put("water", Math.max(0, Math.min(50, rec.optInt("water") + delta)));
+        } catch (Exception ignored) {}
+        saveAndRender(root);
+    }
+
+    // ---------- 健身 ----------
+
+    private void renderGym(final JSONObject root) {
+        final long now = System.currentTimeMillis();
+        subPageHead("健身记录", "记录每一次训练，看本周坚持了多少");
+        int[] stats = Store.workoutWeekStats(root, now);
+        LinearLayout statsRow = new LinearLayout(this);
+        statsRow.setOrientation(LinearLayout.HORIZONTAL);
+        statsRow.addView(statCard(String.valueOf(stats[0]), "本周次数"));
+        statsRow.addView(statCard(String.valueOf(stats[1]), "本周分钟"));
+        JSONObject last = Store.lastWorkout(root);
+        statsRow.addView(statCard(last == null ? "—"
+                : Store.daysUntil(now, last.optLong("at")) + " 天前", "上次训练"));
+        content.addView(statsRow);
+        if (last != null) {
+            LinearLayout hint = cardLayout();
+            long gapDays = Store.daysUntil(now, last.optLong("at"));
+            TextView t = tv(gapDays >= 2
+                    ? "已经 " + gapDays + " 天没练了，今天动一动？"
+                    : "状态不错，下次训练可以安排在明天", 15, INK, true);
+            t.setPadding(0, 0, 0, 0);
+            hint.addView(t);
+            hint.addView(btnRow(pillButton(R.drawable.ic_bell, "明天提醒我训练", false,
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            createPlanQuick(root, "健身训练", "健康",
+                                    Store.startOfDay(now) + 24L * 3600 * 1000
+                                            + 18L * 3600 * 1000);
+                        }
+                    })));
+            content.addView(hint);
+        }
+
+        JSONObject editing = editWorkoutId == null ? null
+                : Store.findById(Store.workouts(root), editWorkoutId);
+        LinearLayout form = formCard();
+        form.addView(formLabel(editing == null ? "记录一次训练" : "编辑训练"));
+        final EditText titleIn = textInput("项目，如 跑步 / 深蹲 / 游泳",
+                editing == null ? "" : editing.optString("title"));
+        form.addView(titleIn);
+        form.addView(formLabel("时长（分钟）"));
+        final EditText minIn = numInput("例如 45",
+                editing == null ? "" : String.valueOf(editing.optInt("minutes")), false);
+        form.addView(minIn);
+        form.addView(formLabel("备注（可选）"));
+        final EditText noteIn = textInput("如 5 公里，配速 6 分",
+                editing == null ? "" : editing.optString("note"));
+        form.addView(noteIn);
+        form.addView(btnRow(pillButton(R.drawable.ic_check,
+                editing == null ? "保存训练" : "保存修改", true,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        String title = titleIn.getText().toString().trim();
+                        if (title.isEmpty()) { toast("先写训练项目"); return; }
+                        JSONObject rec;
+                        if (editWorkoutId != null) {
+                            rec = Store.findById(Store.workouts(root), editWorkoutId);
+                            if (rec == null) rec = newWorkout(root);
+                        } else {
+                            rec = newWorkout(root);
+                        }
+                        try {
+                            rec.put("title", cap(title, 100));
+                            rec.put("minutes", (int) Math.max(0,
+                                    Math.min(1440, parseNum(minIn, 0))));
+                            rec.put("note", cap(noteIn.getText().toString().trim(), 500));
+                        } catch (Exception ignored) {}
+                        editWorkoutId = null;
+                        toast("已记录");
+                        saveAndRender(root);
+                    }
+                })));
+        content.addView(form);
+
+        content.addView(sectionTitle("训练历史"));
+        JSONArray arr = Store.workouts(root);
+        if (arr.length() == 0) {
+            content.addView(emptyCard(R.drawable.ic_activity,
+                    "还没有训练记录", "练完一次，回来记一笔"));
+        }
+        for (int i = arr.length() - 1; i >= 0; i--) {
+            final JSONObject rec = arr.optJSONObject(i);
+            if (rec == null) continue;
+            LinearLayout rowCard = cardLayout();
+            TextView t = tv(rec.optString("title") + " · " + rec.optInt("minutes")
+                    + " 分钟", 15.5f, INK, true);
+            t.setPadding(0, 0, 0, 0);
+            rowCard.addView(t);
+            TextView s = tv(Store.fmtDateTime(rec.optLong("at"))
+                    + (rec.optString("note").isEmpty() ? ""
+                    : " · " + rec.optString("note")), 13, MUTED, false);
+            s.setPadding(0, dp(3), 0, 0);
+            rowCard.addView(s);
+            rowCard.addView(btnRow(
+                    pillButton(R.drawable.ic_edit, "编辑", false,
+                            new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    editWorkoutId = rec.optString("id");
+                                    render();
+                                    if (pageScroll != null) pageScroll.smoothScrollTo(0, 0);
+                                }
+                            }),
+                    pillButton(R.drawable.ic_trash, "删除", false,
+                            new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    Store.removeById(Store.workouts(root),
+                                            rec.optString("id"));
+                                    if (rec.optString("id").equals(editWorkoutId)) {
+                                        editWorkoutId = null;
+                                    }
+                                    saveAndRender(root);
+                                }
+                            })));
+            content.addView(rowCard);
+        }
+    }
+
+    private JSONObject newWorkout(JSONObject root) {
+        JSONObject rec = new JSONObject();
+        try {
+            rec.put("id", Store.newId());
+            rec.put("at", System.currentTimeMillis());
+        } catch (Exception ignored) {}
+        Store.workouts(root).put(rec);
+        return rec;
+    }
+
+    private void createPlanQuick(JSONObject root, String title, String category, long due) {
+        try {
+            JSONObject p = new JSONObject();
+            p.put("id", Store.newId());
+            p.put("title", title);
+            p.put("note", "");
+            p.put("category", category);
+            p.put("priority", "普通");
+            p.put("due", due);
+            p.put("repeat", Store.R_ONCE);
+            p.put("intervalDays", 3);
+            p.put("weekdays", new JSONArray());
+            p.put("advanceMinutes", 0);
+            p.put("snoozeMinutes", 30);
+            p.put("subtasks", new JSONArray());
+            p.put("createdAt", System.currentTimeMillis());
+            Store.plans(root).put(p);
+        } catch (Exception ignored) {}
+        Store.save(this, root);
+        Scheduler.rescheduleAll(this);
+        toast("已建规划：" + Store.fmtDateTime(due));
+        render();
+    }
+
+    // ---------- 学习 ----------
+
+    private void renderStudy(final JSONObject root) {
+        final long now = System.currentTimeMillis();
+        subPageHead("学习", "课程进度、考试倒计时、复习提醒");
+        JSONArray arr = Store.courses(root);
+        if (arr.length() == 0) {
+            content.addView(emptyCard(R.drawable.ic_list,
+                    "还没有课程或目标", "在下面添加，如「高数 12 章」"));
+        }
+        for (int i = 0; i < arr.length(); i++) {
+            final JSONObject c = arr.optJSONObject(i);
+            if (c == null) continue;
+            LinearLayout card = cardLayout();
+            LinearLayout top = new LinearLayout(this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            TextView t = tv(c.optString("title"), 16.5f, INK, true);
+            t.setPadding(0, 0, 0, 0);
+            top.addView(t, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView pct = tv(Store.coursePercent(c) + "%", 18, TEAL_DEEP, true);
+            pct.setPadding(0, 0, 0, 0);
+            top.addView(pct);
+            card.addView(top);
+            String sub = "进度 " + c.optInt("done") + " / " + Math.max(1, c.optInt("total"));
+            if (c.optLong("examAt") > 0) {
+                long d = Store.daysUntil(c.optLong("examAt"), now);
+                sub += " · 目标日 " + Store.fmtDate(c.optLong("examAt"))
+                        + (d > 0 ? "（还剩 " + d + " 天）" : d == 0 ? "（就是今天）" : "（已过）");
+            }
+            TextView s = tv(sub, 13, MUTED, false);
+            s.setPadding(0, dp(3), 0, 0);
+            card.addView(s);
+            FrameLayout track = new FrameLayout(this);
+            track.setBackground(rounded(SOFT2, dp(4), 0));
+            LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
+            trackLp.setMargins(0, dp(12), 0, dp(4));
+            track.setLayoutParams(trackLp);
+            float frac = Store.coursePercent(c) / 100f;
+            if (frac > 0) {
+                LinearLayout barRow = new LinearLayout(this);
+                barRow.setOrientation(LinearLayout.HORIZONTAL);
+                View fill = new View(this);
+                fill.setBackground(gradient(ACCENT_A, ACCENT_B, dp(4)));
+                barRow.addView(fill, new LinearLayout.LayoutParams(0, dp(8),
+                        Math.max(frac, 0.03f)));
+                View rest = new View(this);
+                barRow.addView(rest, new LinearLayout.LayoutParams(0, dp(8),
+                        Math.max(1f - frac, 0.001f)));
+                track.addView(barRow, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
+            }
+            card.addView(track);
+            card.addView(btnRow(
+                    pillButton(0, "−1", false, new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            adjustCourse(root, c, -1);
+                        }
+                    }),
+                    pillButton(0, "＋1 完成", true, new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            adjustCourse(root, c, 1);
+                        }
+                    }),
+                    pillButton(R.drawable.ic_bell, "复习提醒", false,
+                            new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    createPlanQuick(root,
+                                            "复习：" + c.optString("title"), "学习",
+                                            now + 24L * 3600 * 1000);
+                                }
+                            })));
+            card.addView(btnRow(
+                    pillButton(R.drawable.ic_calendar, "设目标日", false,
+                            new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    showDateSheet("选择目标日",
+                                            c.optLong("examAt") > 0 ? c.optLong("examAt") : now,
+                                            new DatePickCallback() {
+                                                @Override public void onDate(long dayStart) {
+                                                    try {
+                                                        c.put("examAt", dayStart);
+                                                    } catch (Exception ignored) {}
+                                                    saveAndRender(root);
+                                                }
+                                            });
+                                }
+                            }),
+                    pillButton(R.drawable.ic_trash, "删除", false,
+                            new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    Store.removeById(Store.courses(root),
+                                            c.optString("id"));
+                                    saveAndRender(root);
+                                }
+                            })));
+            content.addView(card);
+        }
+
+        LinearLayout form = formCard();
+        form.addView(formLabel("添加课程 / 目标"));
+        final EditText titleIn = textInput("如 高等数学 / 背单词", "");
+        form.addView(titleIn);
+        form.addView(formLabel("总章节 / 总量"));
+        final EditText totalIn = numInput("例如 12", "", false);
+        form.addView(totalIn);
+        form.addView(btnRow(pillButton(R.drawable.ic_plus, "添加", true,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        String title = titleIn.getText().toString().trim();
+                        if (title.isEmpty()) { toast("先写课程名"); return; }
+                        try {
+                            JSONObject c = new JSONObject();
+                            c.put("id", Store.newId());
+                            c.put("title", cap(title, 100));
+                            c.put("total", (int) Math.max(1,
+                                    Math.min(100000, parseNum(totalIn, 10))));
+                            c.put("done", 0);
+                            c.put("examAt", 0);
+                            c.put("createdAt", now);
+                            Store.courses(root).put(c);
+                        } catch (Exception ignored) {}
+                        toast("已添加，点「设目标日」加倒计时");
+                        saveAndRender(root);
+                    }
+                })));
+        content.addView(form);
+    }
+
+    private void adjustCourse(JSONObject root, JSONObject c, int delta) {
+        try {
+            int total = Math.max(1, c.optInt("total"));
+            c.put("done", Math.max(0, Math.min(total, c.optInt("done") + delta)));
+        } catch (Exception ignored) {}
+        saveAndRender(root);
+    }
+
+    // ---------- 每日复盘 ----------
+
+    private void renderDiary(final JSONObject root) {
+        final long now = System.currentTimeMillis();
+        subPageHead("每日复盘", "一句话日记，记下今天的心情");
+        final JSONObject today = Store.diaryForDay(root, now);
+        final String[] moods = {"😊 开心", "🙂 平稳", "💪 充实", "😴 疲惫", "😟 焦虑"};
+        final String[] picked = {today == null ? moods[1] : today.optString("mood", moods[1])};
+        LinearLayout form = formCard();
+        form.addView(formLabel("今天心情"));
+        LinearLayout moodRow = chipRow();
+        final TextView[] moodChips = new TextView[moods.length];
+        for (int i = 0; i < moods.length; i++) {
+            final int idx = i;
+            moodChips[i] = selectChip(moods[i], moods[i].equals(picked[0]));
+            moodChips[i].setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    picked[0] = moods[idx];
+                    for (int j = 0; j < moods.length; j++) {
+                        styleSelectChip(moodChips[j], j == idx);
+                    }
+                }
+            });
+            moodRow.addView(moodChips[i], chipLp());
+        }
+        form.addView(moodRow);
+        form.addView(formLabel("一句话复盘"));
+        final EditText textIn = modernInput("今天最重要的一件事是…",
+                today == null ? "" : today.optString("text"), 16, false);
+        textIn.setBackground(rounded(SOFT2, dp(14), 0));
+        textIn.setPadding(dp(14), dp(12), dp(14), dp(12));
+        textIn.setMinLines(2);
+        form.addView(textIn);
+        form.addView(btnRow(pillButton(R.drawable.ic_check, "保存今天的复盘", true,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        JSONObject rec = Store.upsertDiary(root, now);
+                        try {
+                            rec.put("mood", picked[0]);
+                            rec.put("text", cap(textIn.getText().toString().trim(), 1000));
+                        } catch (Exception ignored) {}
+                        toast("已保存");
+                        saveAndRender(root);
+                    }
+                })));
+        content.addView(form);
+
+        content.addView(sectionTitle("过往复盘"));
+        JSONArray arr = Store.diary(root);
+        boolean any = false;
+        for (int i = arr.length() - 1; i >= 0; i--) {
+            JSONObject rec = arr.optJSONObject(i);
+            if (rec == null || Store.sameDay(rec.optLong("date"), now)) continue;
+            any = true;
+            LinearLayout rowCard = cardLayout();
+            TextView t = tv(Store.fmtDate(rec.optLong("date")) + " · "
+                    + rec.optString("mood"), 15, INK, true);
+            t.setPadding(0, 0, 0, 0);
+            rowCard.addView(t);
+            if (!rec.optString("text").isEmpty()) {
+                TextView s = tv(rec.optString("text"), 14, MUTED, false);
+                s.setPadding(0, dp(4), 0, 0);
+                rowCard.addView(s);
+            }
+            content.addView(rowCard);
+        }
+        if (!any) content.addView(emptyCard(R.drawable.ic_edit,
+                "还没有过往复盘", "坚持每天一句话，回头看很有意思"));
+    }
+
+    // ---------- 行为计时器 (v1.7) ----------
+
+    private String fmtDuration(long seconds) {
+        if (seconds < 0) seconds = 0;
+        long h = seconds / 3600, m = (seconds % 3600) / 60, s = seconds % 60;
+        if (h > 0) return String.format("%d:%02d:%02d", h, m, s);
+        return String.format("%02d:%02d", m, s);
+    }
+
+    private String fmtDurationCn(long seconds) {
+        if (seconds < 60) return seconds + " 秒";
+        long m = seconds / 60;
+        if (m < 60) return m + " 分钟" + (seconds % 60 > 0 ? " " + (seconds % 60) + " 秒" : "");
+        return (m / 60) + " 小时" + (m % 60 > 0 ? " " + (m % 60) + " 分钟" : "");
+    }
+
+    private long activeElapsedSec(JSONObject active, long now) {
+        return Math.max(0, (now - active.optLong("startedAt")) / 1000);
+    }
+
+    private void renderFocusTimer(final JSONObject root) {
+        final long now = System.currentTimeMillis();
+        subPageHead("行为计时", "正计时记录投入，倒计时专注一段");
+        final JSONObject active = Store.activeTimer(root);
+        if (active != null) {
+            final boolean countdown = "countdown".equals(active.optString("mode"));
+            LinearLayout card = cardLayout();
+            card.setGravity(Gravity.CENTER_HORIZONTAL);
+            TextView mode = tv(countdown ? "倒计时中" : "正计时中", 13, TEAL_DEEP, true);
+            mode.setGravity(Gravity.CENTER);
+            card.addView(mode);
+            TextView title = tv(active.optString("title"), 20, INK, true);
+            title.setGravity(Gravity.CENTER);
+            title.setPadding(0, dp(4), 0, 0);
+            card.addView(title);
+            final TextView clock = tv("", 52, INK, true);
+            clock.setGravity(Gravity.CENTER);
+            clock.setPadding(0, dp(10), 0, dp(4));
+            card.addView(clock);
+            final TextView hint = tv("", 13, MUTED, false);
+            hint.setGravity(Gravity.CENTER);
+            card.addView(hint);
+            final Runnable[] tick = new Runnable[1];
+            tick[0] = new Runnable() {
+                @Override public void run() {
+                    if (!clock.isAttachedToWindow()) return;
+                    long n = System.currentTimeMillis();
+                    if (countdown) {
+                        long remain = Math.max(0,
+                                (active.optLong("endsAt") - n) / 1000);
+                        clock.setText(fmtDuration(remain));
+                        hint.setText(remain > 0
+                                ? Store.fmtTime(active.optLong("endsAt")) + " 结束，到点会弹窗提醒"
+                                : "时间到，点下面确认保存");
+                    } else {
+                        clock.setText(fmtDuration(activeElapsedSec(active, n)));
+                        hint.setText(Store.fmtTime(active.optLong("startedAt"))
+                                + " 开始 · 切页或关掉 App 都不会丢");
+                    }
+                    clock.postDelayed(tick[0], 500);
+                }
+            };
+            clock.post(tick[0]);
+            card.addView(btnRow(
+                    pillButton(R.drawable.ic_check, "结束并确认", true,
+                            new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    showTimerConfirm(root);
+                                }
+                            }),
+                    pillButton(R.drawable.ic_close, "放弃计时", false,
+                            new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    discardActiveTimer(root);
+                                }
+                            })));
+            content.addView(card);
+        } else {
+            LinearLayout form = formCard();
+            LinearLayout modeRow = chipRow();
+            final TextView upChip = selectChip("正计时", !timerCountdownMode);
+            final TextView downChip = selectChip("倒计时", timerCountdownMode);
+            upChip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    timerCountdownMode = false; render();
+                }
+            });
+            downChip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    timerCountdownMode = true; render();
+                }
+            });
+            modeRow.addView(upChip, chipLp());
+            modeRow.addView(downChip, chipLp());
+            form.addView(modeRow);
+            form.addView(formLabel("行为名称"));
+            final EditText titleIn = textInput("如 看书 / 写小说 / 健身", timerDraftTitle);
+            form.addView(titleIn);
+            form.addView(formLabel("常用标签（点选填入，自定义名称会自动记住）"));
+            LinearLayout tagRow = new LinearLayout(this);
+            tagRow.setOrientation(LinearLayout.HORIZONTAL);
+            List<String> tags = Store.timingTags(root);
+            for (int i = 0; i < Math.min(tags.size(), 5); i++) {
+                final String tag = tags.get(i);
+                TextView chip = selectChip(tag, tag.equals(timerDraftTitle));
+                chip.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        timerDraftTitle = tag;
+                        titleIn.setText(tag);
+                        titleIn.setSelection(tag.length());
+                    }
+                });
+                tagRow.addView(chip, chipLp());
+            }
+            form.addView(tagRow);
+            final EditText minutesIn;
+            if (timerCountdownMode) {
+                form.addView(formLabel("倒计时时长（分钟）"));
+                LinearLayout presetRow = new LinearLayout(this);
+                presetRow.setOrientation(LinearLayout.HORIZONTAL);
+                final int[] presets = {10, 25, 30, 45, 60};
+                for (final int p : presets) {
+                    TextView chip = selectChip(p + "分", timerDraftMinutes == p);
+                    chip.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            timerDraftMinutes = p;
+                            timerDraftTitle = titleIn.getText().toString().trim();
+                            render();
+                        }
+                    });
+                    presetRow.addView(chip, chipLp());
+                }
+                form.addView(presetRow);
+                minutesIn = numInput("自定义分钟", String.valueOf(timerDraftMinutes), false);
+                form.addView(minutesIn);
+            } else {
+                minutesIn = null;
+            }
+            form.addView(btnRow(pillButton(R.drawable.ic_timer,
+                    timerCountdownMode ? "开始倒计时" : "开始计时", true,
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            String title = titleIn.getText().toString().trim();
+                            if (title.isEmpty()) title = "专注";
+                            int minutes = minutesIn == null ? 0
+                                    : (int) Math.max(1, Math.min(1440,
+                                    parseNum(minutesIn, timerDraftMinutes)));
+                            startFocusTimer(root, title, timerCountdownMode, minutes);
+                        }
+                    })));
+            content.addView(form);
+        }
+
+        // stats
+        long startToday = Store.startOfDay(now);
+        long weekFrom = startToday - 6L * 24 * 3600 * 1000;
+        LinearLayout statsRow = new LinearLayout(this);
+        statsRow.setOrientation(LinearLayout.HORIZONTAL);
+        statsRow.addView(statCard(fmtDurationCn(
+                Store.timingTotalSeconds(root, startToday, now + 1)), "今日总时长"));
+        statsRow.addView(statCard(fmtDurationCn(
+                Store.timingTotalSeconds(root, weekFrom, now + 1)), "本周总时长"));
+        statsRow.addView(statCard(String.valueOf(Store.timings(root).length()), "累计次数"));
+        content.addView(statsRow);
+
+        Map<String, Integer> byTitle = Store.timingByTitle(root, weekFrom, now + 1);
+        if (!byTitle.isEmpty()) {
+            content.addView(sectionTitle("本周按行为汇总"));
+            LinearLayout card = cardLayout();
+            for (Map.Entry<String, Integer> e : byTitle.entrySet()) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setPadding(0, dp(6), 0, dp(6));
+                TextView t = tv(e.getKey(), 15, INK, true);
+                t.setPadding(0, 0, 0, 0);
+                row.addView(t, new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView s = tv(fmtDurationCn(e.getValue()), 14, TEAL_DEEP, true);
+                s.setPadding(0, 0, 0, 0);
+                row.addView(s);
+                card.addView(row);
+            }
+            content.addView(card);
+        }
+
+        content.addView(sectionTitle("计时历史"));
+        JSONArray arr = Store.timings(root);
+        if (arr.length() == 0) {
+            content.addView(emptyCard(R.drawable.ic_timer,
+                    "还没有计时记录", "开始一次计时，结束确认后会出现在这里"));
+        }
+        for (int i = arr.length() - 1; i >= 0; i--) {
+            final JSONObject rec = arr.optJSONObject(i);
+            if (rec == null) continue;
+            LinearLayout rowCard = cardLayout();
+            TextView t = tv(rec.optString("title") + " · "
+                    + fmtDurationCn(rec.optLong("seconds")), 15.5f, INK, true);
+            t.setPadding(0, 0, 0, 0);
+            rowCard.addView(t);
+            TextView s = tv(Store.fmtDateTime(rec.optLong("startedAt")) + " – "
+                    + Store.fmtTime(rec.optLong("endedAt"))
+                    + ("countdown".equals(rec.optString("mode")) ? " · 倒计时" : " · 正计时"),
+                    13, MUTED, false);
+            s.setPadding(0, dp(3), 0, 0);
+            rowCard.addView(s);
+            rowCard.addView(btnRow(
+                    pillButton(R.drawable.ic_edit, "改名称", false,
+                            new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    showTimingRename(root, rec);
+                                }
+                            }),
+                    pillButton(R.drawable.ic_trash, "删除", false,
+                            new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    Store.removeById(Store.timings(root),
+                                            rec.optString("id"));
+                                    saveAndRender(root);
+                                }
+                            })));
+            content.addView(rowCard);
+        }
+    }
+
+    private void startFocusTimer(JSONObject root, String title,
+                                 boolean countdown, int minutes) {
+        long now = System.currentTimeMillis();
+        try {
+            JSONObject active = new JSONObject();
+            active.put("mode", countdown ? "countdown" : "up");
+            active.put("title", cap(title, 100));
+            active.put("startedAt", now);
+            active.put("endsAt", countdown ? now + minutes * 60000L : 0);
+            root.put("activeTimer", active);
+            Store.rememberTimingTag(root, title);
+            if (countdown) {
+                // reuse the existing short-timer popup/notification pipeline
+                JSONObject t = new JSONObject();
+                String timerId = Store.newId();
+                t.put("id", timerId);
+                t.put("title", "计时结束：" + cap(title, 60));
+                t.put("triggerAt", now + minutes * 60000L);
+                t.put("intervalMinutes", 0);
+                t.put("windowStartMin", 540);
+                t.put("windowEndMin", 1080);
+                t.put("snoozeMinutes", 5);
+                t.put("createdAt", now);
+                Store.timers(root).put(t);
+                active.put("notifyTimerId", timerId);
+            }
+        } catch (Exception ignored) {}
+        Store.save(this, root);
+        Scheduler.rescheduleAll(this);
+        toast(countdown ? "倒计时开始" : "开始计时");
+        render();
+    }
+
+    private void clearActiveTimer(JSONObject root) {
+        JSONObject active = Store.activeTimer(root);
+        if (active != null && !active.optString("notifyTimerId").isEmpty()) {
+            Store.removeById(Store.timers(root), active.optString("notifyTimerId"));
+        }
+        try { root.put("activeTimer", new JSONObject()); } catch (Exception ignored) {}
+    }
+
+    private void discardActiveTimer(JSONObject root) {
+        clearActiveTimer(root);
+        Store.save(this, root);
+        Scheduler.rescheduleAll(this);
+        toast("已放弃这次计时");
+        render();
+    }
+
+    private void showTimerConfirm(final JSONObject root) {
+        final JSONObject active = Store.activeTimer(root);
+        if (active == null) return;
+        final long now = System.currentTimeMillis();
+        final boolean countdown = "countdown".equals(active.optString("mode"));
+        final long endedAt = countdown
+                ? Math.min(now, Math.max(active.optLong("startedAt"),
+                        active.optLong("endsAt")))
+                : now;
+        final long seconds = Math.max(1,
+                (endedAt - active.optLong("startedAt")) / 1000);
+        final Dialog dialog = bottomSheet();
+        LinearLayout sheet = sheetLayout(dialog);
+        sheet.addView(sheetTitle("结束计时，确认保存？"));
+        TextView sub = tv("时长 " + fmtDurationCn(seconds) + "（"
+                + Store.fmtTime(active.optLong("startedAt")) + " – "
+                + Store.fmtTime(endedAt) + "）", 14, MUTED, false);
+        sub.setPadding(dp(4), 0, dp(4), dp(10));
+        sheet.addView(sub);
+        final EditText titleIn = textInput("行为名称", active.optString("title"));
+        sheet.addView(titleIn);
+        sheet.addView(btnRow(
+                pillButton(R.drawable.ic_check, "确认保存", true,
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                String title = titleIn.getText().toString().trim();
+                                if (title.isEmpty()) title = active.optString("title");
+                                try {
+                                    JSONObject rec = new JSONObject();
+                                    rec.put("id", Store.newId());
+                                    rec.put("title", cap(title, 100));
+                                    rec.put("mode", active.optString("mode"));
+                                    rec.put("startedAt", active.optLong("startedAt"));
+                                    rec.put("endedAt", endedAt);
+                                    rec.put("seconds", seconds);
+                                    JSONArray a = root.optJSONArray("timings");
+                                    if (a == null) {
+                                        a = new JSONArray();
+                                        root.put("timings", a);
+                                    }
+                                    a.put(rec);
+                                    Store.rememberTimingTag(root, title);
+                                } catch (Exception ignored) {}
+                                clearActiveTimer(root);
+                                Store.save(MainActivity.this, root);
+                                Scheduler.rescheduleAll(MainActivity.this);
+                                dialog.dismiss();
+                                toast("已保存 " + fmtDurationCn(seconds));
+                                render();
+                            }
+                        }),
+                pillButton(R.drawable.ic_close, "放弃", false,
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                dialog.dismiss();
+                                discardActiveTimer(root);
+                            }
+                        })));
+        showSheet(dialog, sheet);
+    }
+
+    private void showTimingRename(final JSONObject root, final JSONObject rec) {
+        final Dialog dialog = bottomSheet();
+        LinearLayout sheet = sheetLayout(dialog);
+        sheet.addView(sheetTitle("修改行为名称"));
+        final EditText titleIn = textInput("行为名称", rec.optString("title"));
+        sheet.addView(titleIn);
+        sheet.addView(btnRow(pillButton(R.drawable.ic_check, "保存", true,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        String title = titleIn.getText().toString().trim();
+                        if (!title.isEmpty()) {
+                            try { rec.put("title", cap(title, 100)); }
+                            catch (Exception ignored) {}
+                            Store.rememberTimingTag(root, title);
+                        }
+                        dialog.dismiss();
+                        saveAndRender(root);
+                    }
+                })));
+        showSheet(dialog, sheet);
     }
 
     // ---------- 全部规划 ----------
@@ -1750,6 +2957,29 @@ public class MainActivity extends Activity {
         dayHead.addView(addBtn);
         content.addView(dayHead);
 
+        JSONObject dayDiary = Store.diaryForDay(root, selectedDay);
+        JSONObject dayHealth = Store.healthForDay(root, selectedDay);
+        if (dayDiary != null || dayHealth != null) {
+            LinearLayout wbCard = cardLayout();
+            if (dayDiary != null) {
+                TextView dt = tv("复盘 · " + dayDiary.optString("mood"), 15, INK, true);
+                dt.setPadding(0, 0, 0, 0);
+                wbCard.addView(dt);
+                if (!dayDiary.optString("text").isEmpty()) {
+                    TextView ds = tv(dayDiary.optString("text"), 14, MUTED, false);
+                    ds.setPadding(0, dp(4), 0, 0);
+                    wbCard.addView(ds);
+                }
+            }
+            if (dayHealth != null) {
+                TextView ht = tv("健康 · 睡眠 " + fmtSleep(dayHealth) + " · 步数 "
+                        + (dayHealth.optInt("steps") > 0 ? dayHealth.optInt("steps") : "—")
+                        + " · 喝水 " + dayHealth.optInt("water") + " 杯", 13.5f, MUTED, false);
+                ht.setPadding(0, dp(6), 0, 0);
+                wbCard.addView(ht);
+            }
+            content.addView(wbCard);
+        }
         boolean any = false;
         for (int i = history.length() - 1; i >= 0; i--) {
             JSONObject h = history.optJSONObject(i);
@@ -2638,6 +3868,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v1.7", "工作台进驻：今日页概览、健康/健身/学习/每日复盘；新增行为计时器（正计时+倒计时，结束确认保存，按行为统计时长）；全部本地，无需电脑同步。"},
                 {"v1.6", "年月选择改分页式，打开即见当前年；全站点击切换动画；深色配色与间距再打磨。"},
                 {"v1.5", "年份选择居中当前年、分区更清晰；卡片按钮等高单行；页面切换与卡片入场动画；深色配色更干净。"},
                 {"v1.4", "修复底栏中间按钮被遮挡；青色更明亮；新图标（叶+对勾，无字）；设置新增测试提醒与提醒健康检查；删除可撤销。"},
@@ -2670,6 +3901,7 @@ public class MainActivity extends Activity {
                 "短时提醒在今日页和底部「短时」页，喝水活动一键开始，可设时段内重复。",
                 "规划可同步到系统日历，也可分享到钉钉、微信。",
                 "桌面长按空白处添加「青悠记」小组件，看下一条规划。",
+                "今日页「工作台」可记录健康、健身、学习进度和每日复盘，数据都在本地并随备份一起导出。",
                 "数据只存手机本地，可在设置里导出备份、导入恢复。",
         };
         for (String line : lines) {
@@ -3008,6 +4240,117 @@ public class MainActivity extends Activity {
         }
         root.put("history", historyOut);
 
+
+        JSONArray healthOut = new JSONArray();
+        JSONArray healthIn = parsed.optJSONArray("health");
+        if (healthIn != null) {
+            if (healthIn.length() > 10000) throw new Exception("健康记录数量异常");
+            for (int i = 0; i < healthIn.length(); i++) {
+                JSONObject in = healthIn.optJSONObject(i);
+                if (in == null || in.optLong("date") <= 0) continue;
+                JSONObject out = new JSONObject();
+                String id = cap(in.optString("id"), 64);
+                out.put("id", id.isEmpty() ? Store.newId() : id);
+                out.put("date", Store.startOfDay(in.optLong("date")));
+                out.put("sleepMin", clamp(in.optInt("sleepMin", 0), 0, 1440));
+                out.put("steps", clamp(in.optInt("steps", 0), 0, 200000));
+                out.put("water", clamp(in.optInt("water", 0), 0, 50));
+                double w = in.optDouble("weight", 0);
+                out.put("weight", (w > 0 && w <= 500) ? w : 0);
+                healthOut.put(out);
+            }
+        }
+        root.put("health", healthOut);
+        JSONArray workoutsOut = new JSONArray();
+        JSONArray workoutsIn = parsed.optJSONArray("workouts");
+        if (workoutsIn != null) {
+            if (workoutsIn.length() > 20000) throw new Exception("健身记录数量异常");
+            for (int i = 0; i < workoutsIn.length(); i++) {
+                JSONObject in = workoutsIn.optJSONObject(i);
+                if (in == null || in.optLong("at") <= 0) continue;
+                JSONObject out = new JSONObject();
+                String id = cap(in.optString("id"), 64);
+                out.put("id", id.isEmpty() ? Store.newId() : id);
+                out.put("at", in.optLong("at"));
+                out.put("title", cap(in.optString("title"), 100));
+                out.put("minutes", clamp(in.optInt("minutes", 0), 0, 1440));
+                out.put("note", cap(in.optString("note"), 500));
+                workoutsOut.put(out);
+            }
+        }
+        root.put("workouts", workoutsOut);
+        JSONArray coursesOut = new JSONArray();
+        JSONArray coursesIn = parsed.optJSONArray("courses");
+        if (coursesIn != null) {
+            if (coursesIn.length() > 1000) throw new Exception("课程数量异常");
+            for (int i = 0; i < coursesIn.length(); i++) {
+                JSONObject in = coursesIn.optJSONObject(i);
+                if (in == null || cap(in.optString("title"), 100).isEmpty()) continue;
+                JSONObject out = new JSONObject();
+                String id = cap(in.optString("id"), 64);
+                out.put("id", id.isEmpty() ? Store.newId() : id);
+                out.put("title", cap(in.optString("title"), 100));
+                int total = clamp(in.optInt("total", 1), 1, 100000);
+                out.put("total", total);
+                out.put("done", clamp(in.optInt("done", 0), 0, total));
+                out.put("examAt", Math.max(0, in.optLong("examAt", 0)));
+                out.put("createdAt", in.optLong("createdAt", System.currentTimeMillis()));
+                coursesOut.put(out);
+            }
+        }
+        root.put("courses", coursesOut);
+        JSONArray diaryOut = new JSONArray();
+        JSONArray diaryIn = parsed.optJSONArray("diary");
+        if (diaryIn != null) {
+            if (diaryIn.length() > 10000) throw new Exception("复盘记录数量异常");
+            for (int i = 0; i < diaryIn.length(); i++) {
+                JSONObject in = diaryIn.optJSONObject(i);
+                if (in == null || in.optLong("date") <= 0) continue;
+                JSONObject out = new JSONObject();
+                String id = cap(in.optString("id"), 64);
+                out.put("id", id.isEmpty() ? Store.newId() : id);
+                out.put("date", Store.startOfDay(in.optLong("date")));
+                out.put("mood", cap(in.optString("mood"), 32));
+                out.put("text", cap(in.optString("text"), 1000));
+                diaryOut.put(out);
+            }
+        }
+        root.put("diary", diaryOut);
+
+
+        JSONArray timingsOut = new JSONArray();
+        JSONArray timingsIn = parsed.optJSONArray("timings");
+        if (timingsIn != null) {
+            if (timingsIn.length() > 50000) throw new Exception("计时记录数量异常");
+            for (int i = 0; i < timingsIn.length(); i++) {
+                JSONObject in = timingsIn.optJSONObject(i);
+                if (in == null || in.optLong("startedAt") <= 0) continue;
+                JSONObject out = new JSONObject();
+                String id = cap(in.optString("id"), 64);
+                out.put("id", id.isEmpty() ? Store.newId() : id);
+                out.put("title", cap(in.optString("title", "专注"), 100));
+                out.put("mode", "countdown".equals(in.optString("mode"))
+                        ? "countdown" : "up");
+                out.put("startedAt", in.optLong("startedAt"));
+                out.put("endedAt", Math.max(in.optLong("startedAt"),
+                        in.optLong("endedAt")));
+                out.put("seconds", Math.max(0, Math.min(7L * 24 * 3600,
+                        in.optLong("seconds"))));
+                timingsOut.put(out);
+            }
+        }
+        root.put("timings", timingsOut);
+        JSONObject activeOut = new JSONObject();
+        JSONObject activeIn = parsed.optJSONObject("activeTimer");
+        if (activeIn != null && activeIn.optLong("startedAt") > 0) {
+            activeOut.put("mode", "countdown".equals(activeIn.optString("mode"))
+                    ? "countdown" : "up");
+            activeOut.put("title", cap(activeIn.optString("title", "专注"), 100));
+            activeOut.put("startedAt", activeIn.optLong("startedAt"));
+            activeOut.put("endsAt", Math.max(0, activeIn.optLong("endsAt")));
+        }
+        root.put("activeTimer", activeOut);
+
         JSONObject settingsOut = new JSONObject();
         JSONObject settingsIn = parsed.optJSONObject("settings");
         if (settingsIn != null) {
@@ -3026,6 +4369,15 @@ public class MainActivity extends Activity {
                     ("light".equals(theme) || "dark".equals(theme)) ? theme : "system");
             settingsOut.put("accent", clamp(settingsIn.optInt("accent", 0),
                     0, Store.ACCENTS.length - 1));
+            JSONArray tagsOut = new JSONArray();
+            JSONArray tagsIn = settingsIn.optJSONArray("timingTags");
+            if (tagsIn != null) {
+                for (int i = 0; i < tagsIn.length() && i < 12; i++) {
+                    String t = cap(tagsIn.optString(i), 32);
+                    if (!t.isEmpty()) tagsOut.put(t);
+                }
+            }
+            settingsOut.put("timingTags", tagsOut);
         }
         root.put("settings", settingsOut);
         return root;

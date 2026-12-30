@@ -16,6 +16,9 @@ import java.util.Calendar;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -68,6 +71,12 @@ public final class Store {
             if (!root.has("plans")) root.put("plans", new JSONArray());
             if (!root.has("history")) root.put("history", new JSONArray());
             if (!root.has("timers")) root.put("timers", new JSONArray());
+            if (!root.has("health")) root.put("health", new JSONArray());
+            if (!root.has("workouts")) root.put("workouts", new JSONArray());
+            if (!root.has("courses")) root.put("courses", new JSONArray());
+            if (!root.has("diary")) root.put("diary", new JSONArray());
+            if (!root.has("timings")) root.put("timings", new JSONArray());
+            if (!root.has("activeTimer") || !(root.opt("activeTimer") instanceof JSONObject)) root.put("activeTimer", new JSONObject());
             if (!root.has("version")) root.put("version", 1);
             if (!root.has("settings") || !(root.opt("settings") instanceof JSONObject)) {
                 root.put("settings", new JSONObject());
@@ -456,5 +465,189 @@ public final class Store {
         } catch (JSONException ignored) {
             return null;
         }
+    }
+
+    // ---------- workbench (v1.7): health / workouts / courses / diary, local only ----------
+    public static JSONArray health(JSONObject root) {
+        JSONArray a = root.optJSONArray("health");
+        return a == null ? new JSONArray() : a;
+    }
+    public static JSONArray workouts(JSONObject root) {
+        JSONArray a = root.optJSONArray("workouts");
+        return a == null ? new JSONArray() : a;
+    }
+    public static JSONArray courses(JSONObject root) {
+        JSONArray a = root.optJSONArray("courses");
+        return a == null ? new JSONArray() : a;
+    }
+    public static JSONArray diary(JSONObject root) {
+        JSONArray a = root.optJSONArray("diary");
+        return a == null ? new JSONArray() : a;
+    }
+    public static JSONObject findById(JSONArray a, String id) {
+        if (a == null || id == null) return null;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o != null && id.equals(o.optString("id"))) return o;
+        }
+        return null;
+    }
+    public static JSONObject healthForDay(JSONObject root, long millis) {
+        long day = startOfDay(millis);
+        JSONArray a = health(root);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o != null && o.optLong("date") == day) return o;
+        }
+        return null;
+    }
+    public static JSONObject upsertHealth(JSONObject root, long millis) {
+        JSONObject o = healthForDay(root, millis);
+        if (o != null) return o;
+        o = new JSONObject();
+        try {
+            o.put("id", newId());
+            o.put("date", startOfDay(millis));
+            o.put("sleepMin", 0); o.put("steps", 0);
+            o.put("water", 0); o.put("weight", 0);
+        } catch (JSONException ignored) {}
+        JSONArray a = root.optJSONArray("health");
+        if (a == null) { a = new JSONArray(); try { root.put("health", a); } catch (JSONException ignored) {} }
+        a.put(o);
+        return o;
+    }
+    public static JSONObject diaryForDay(JSONObject root, long millis) {
+        long day = startOfDay(millis);
+        JSONArray a = diary(root);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o != null && o.optLong("date") == day) return o;
+        }
+        return null;
+    }
+    public static JSONObject upsertDiary(JSONObject root, long millis) {
+        JSONObject o = diaryForDay(root, millis);
+        if (o != null) return o;
+        o = new JSONObject();
+        try {
+            o.put("id", newId());
+            o.put("date", startOfDay(millis));
+            o.put("mood", ""); o.put("text", "");
+        } catch (JSONException ignored) {}
+        JSONArray a = root.optJSONArray("diary");
+        if (a == null) { a = new JSONArray(); try { root.put("diary", a); } catch (JSONException ignored) {} }
+        a.put(o);
+        return o;
+    }
+    /** Whole days from now's day to target's day (target - now). */
+    public static long daysUntil(long targetMillis, long nowMillis) {
+        return (startOfDay(targetMillis) - startOfDay(nowMillis)) / (24L * 3600 * 1000);
+    }
+    public static int coursePercent(JSONObject c) {
+        if (c == null) return 0;
+        int total = Math.max(1, c.optInt("total"));
+        int done = Math.max(0, Math.min(total, c.optInt("done")));
+        return Math.round(100f * done / total);
+    }
+    /** [count, minutes] for workouts in the last 7 days incl. today. */
+    public static int[] workoutWeekStats(JSONObject root, long nowMillis) {
+        long from = startOfDay(nowMillis) - 6L * 24 * 3600 * 1000;
+        int count = 0, minutes = 0;
+        JSONArray a = workouts(root);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o != null && o.optLong("at") >= from) {
+                count++; minutes += Math.max(0, o.optInt("minutes"));
+            }
+        }
+        return new int[]{count, minutes};
+    }
+    public static JSONObject lastWorkout(JSONObject root) {
+        JSONObject best = null;
+        JSONArray a = workouts(root);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o != null && (best == null || o.optLong("at") > best.optLong("at"))) best = o;
+        }
+        return best;
+    }
+
+    // ---------- behavior timer (v1.7) ----------
+    public static JSONArray timings(JSONObject root) {
+        JSONArray a = root.optJSONArray("timings");
+        return a == null ? new JSONArray() : a;
+    }
+    /** Active timer or null. Persisted, so it survives page switches and process death. */
+    public static JSONObject activeTimer(JSONObject root) {
+        JSONObject a = root.optJSONObject("activeTimer");
+        if (a == null || a.optLong("startedAt") <= 0) return null;
+        return a;
+    }
+    public static long timingTotalSeconds(JSONObject root, long fromMillis, long toMillis) {
+        long total = 0;
+        JSONArray a = timings(root);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o != null && o.optLong("endedAt") >= fromMillis
+                    && o.optLong("endedAt") < toMillis) {
+                total += Math.max(0, o.optLong("seconds"));
+            }
+        }
+        return total;
+    }
+    /** Title -> total seconds in range, sorted desc. */
+    public static Map<String, Integer> timingByTitle(JSONObject root,
+                                                     long fromMillis, long toMillis) {
+        Map<String, Integer> map = new HashMap<>();
+        JSONArray a = timings(root);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null || o.optLong("endedAt") < fromMillis
+                    || o.optLong("endedAt") >= toMillis) continue;
+            String t = o.optString("title", "专注");
+            Integer cur = map.get(t);
+            map.put(t, (cur == null ? 0 : cur) + (int) Math.max(0, o.optLong("seconds")));
+        }
+        List<Map.Entry<String, Integer>> list = new ArrayList<>(map.entrySet());
+        Collections.sort(list, new Comparator<Map.Entry<String, Integer>>() {
+            @Override public int compare(Map.Entry<String, Integer> x,
+                                         Map.Entry<String, Integer> y) {
+                return y.getValue().compareTo(x.getValue());
+            }
+        });
+        Map<String, Integer> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Integer> e : list) out.put(e.getKey(), e.getValue());
+        return out;
+    }
+    public static final String[] DEFAULT_TIMING_TAGS = {"看书", "健身", "写小说", "学习", "工作"};
+    public static List<String> timingTags(JSONObject root) {
+        List<String> out = new ArrayList<>();
+        JSONArray a = settings(root).optJSONArray("timingTags");
+        if (a != null) {
+            for (int i = 0; i < a.length(); i++) {
+                String t = a.optString(i);
+                if (!t.isEmpty() && !out.contains(t)) out.add(t);
+            }
+        }
+        for (String t : DEFAULT_TIMING_TAGS) if (!out.contains(t)) out.add(t);
+        return out;
+    }
+    public static void rememberTimingTag(JSONObject root, String tag) {
+        if (tag == null || tag.trim().isEmpty()) return;
+        tag = tag.trim();
+        try {
+            JSONObject s = settings(root);
+            if (root.optJSONObject("settings") == null) root.put("settings", s);
+            JSONArray old = s.optJSONArray("timingTags");
+            JSONArray out = new JSONArray();
+            out.put(tag);
+            if (old != null) {
+                for (int i = 0; i < old.length() && out.length() < 12; i++) {
+                    String t = old.optString(i);
+                    if (!t.isEmpty() && !t.equals(tag)) out.put(t);
+                }
+            }
+            s.put("timingTags", out);
+        } catch (JSONException ignored) {}
     }
 }

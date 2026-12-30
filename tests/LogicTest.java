@@ -86,6 +86,49 @@ public class LogicTest {
         check("removeById", true);
         Store.removeById(ps, "a");
         check("removeById works", ps.length() == 1);
+
+        // workbench v1.7
+        JSONObject wr = new JSONObject();
+        JSONObject h1 = Store.upsertHealth(wr, due);
+        check("health upsert creates", h1 != null && Store.health(wr).length() == 1);
+        JSONObject h2 = Store.upsertHealth(wr, due + 3600000);
+        check("health same day same record", h1 == h2 && Store.health(wr).length() == 1);
+        check("healthForDay other day null", Store.healthForDay(wr, due + 86400000) == null);
+        JSONObject d1 = Store.upsertDiary(wr, due);
+        check("diary upsert", d1 != null && Store.diaryForDay(wr, due) == d1);
+        check("daysUntil +3", Store.daysUntil(due + 3L*86400000, due) == 3);
+        check("daysUntil past -1", Store.daysUntil(due - 86400000, due) == -1);
+        JSONObject course = new JSONObject().put("total", 12).put("done", 3);
+        check("coursePercent 25", Store.coursePercent(course) == 25);
+        check("coursePercent clamp", Store.coursePercent(new JSONObject().put("total", 10).put("done", 99)) == 100);
+        JSONArray ws = new JSONArray();
+        ws.put(new JSONObject().put("id","w1").put("at", due).put("minutes", 45));
+        ws.put(new JSONObject().put("id","w2").put("at", due - 3L*86400000).put("minutes", 30));
+        ws.put(new JSONObject().put("id","w3").put("at", due - 10L*86400000).put("minutes", 60));
+        wr.put("workouts", ws);
+        int[] stats = Store.workoutWeekStats(wr, due);
+        check("workoutWeekStats count2", stats[0] == 2);
+        check("workoutWeekStats minutes75", stats[1] == 75);
+        check("lastWorkout latest", "w1".equals(Store.lastWorkout(wr).optString("id")));
+        check("findById", Store.findById(ws, "w2") != null && Store.findById(ws, "nope") == null);
+
+        // behavior timer v1.7
+        JSONObject tr = new JSONObject();
+        check("activeTimer null default", Store.activeTimer(tr) == null);
+        JSONObject act = new JSONObject().put("mode","up").put("title","看书").put("startedAt", due);
+        tr.put("activeTimer", act);
+        check("activeTimer restored", Store.activeTimer(tr) == act);
+        JSONArray tms = new JSONArray();
+        tms.put(new JSONObject().put("id","t1").put("title","看书").put("startedAt",due).put("endedAt",due+1800000).put("seconds",1800));
+        tms.put(new JSONObject().put("id","t2").put("title","看书").put("startedAt",due).put("endedAt",due+3600000).put("seconds",3600));
+        tms.put(new JSONObject().put("id","t3").put("title","健身").put("startedAt",due-8L*86400000).put("endedAt",due-8L*86400000+600000).put("seconds",600));
+        tr.put("timings", tms);
+        check("timingTotal today", Store.timingTotalSeconds(tr, Store.startOfDay(due), due+86400000) == 5400);
+        java.util.Map<String,Integer> byT = Store.timingByTitle(tr, Store.startOfDay(due), due+86400000);
+        check("timingByTitle sum", byT.get("看书") == 5400 && byT.size() == 1);
+        Store.rememberTimingTag(tr, "练字");
+        check("timingTags custom first", "练字".equals(Store.timingTags(tr).get(0)));
+        check("timingTags defaults present", Store.timingTags(tr).contains("写小说"));
         System.out.println("RESULT pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);
     }
