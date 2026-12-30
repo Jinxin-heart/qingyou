@@ -58,10 +58,15 @@
 逻辑测试（重复周期、今日清单、提醒队列、计时打点、同步冲突判定等，112 项）：
 
 ```bash
-javac -cp tests/json.jar -d tests/classes $(find tests/stubs -name '*.java') \
-  src/com/jin/qingyouji/Store.java tests/LogicTest.java
+javac -encoding UTF-8 -cp tests/json.jar -d tests/classes $(find tests/stubs -name '*.java') \
+  src/com/jin/qingyouji/Store.java src/com/jin/qingyouji/Poems.java \
+  src/com/jin/qingyouji/Literature.java tests/LogicTest.java
 java -cp tests/classes:tests/json.jar LogicTest
 ```
+
+## 继续开发 / 交接
+
+新接手者（人或 AI）先读 [HANDOFF.md](HANDOFF.md)：架构、构建与签名、数据格式、设计约定、待办都在里面，clone 后即可接手。
 
 ## 更新记录
 
