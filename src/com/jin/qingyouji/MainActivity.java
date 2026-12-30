@@ -877,26 +877,19 @@ public class MainActivity extends Activity {
 
         content.addView(segmentTabs());
 
-        // ---- hero card: faithful to reference workbench card ----
-        // Compact saturated gradient, plain top label (time range + category),
-        // big title, remaining + white pill, next lines, day timeline.
-        // No decorative circles/dots, no chip, no empty space.
+        // ---- hero card v3.1: compact, after user reference card ----
+        // Top small label + white pill, one-line title, big countdown
+        // number with next items at right, task-block timeline below.
+        // Light cyan with fine wave-contour texture (not deep, not flat).
+        FrameLayout heroWrap = new FrameLayout(this);
+        heroWrap.addView(heroBackground(), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setPadding(dp(20), dp(16), dp(20), dp(10));
-        // v3.0: light, clear hero (user: 配色太深). Pale cyan wash in
-        // light mode with dark ink; deeper but still lifted in dark mode.
+        hero.setPadding(dp(18), dp(13), dp(18), dp(7));
         final int heroInk = darkMode ? Color.WHITE : INK;
         final int heroSub = darkMode ? 0xD9FFFFFF : MUTED;
-        GradientDrawable heroBg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                darkMode
-                        ? new int[]{shade(TEAL_DEEP, 0.42f), shade(TEAL_DEEP, 0.62f)}
-                        : new int[]{tint(TEAL_BRIGHT, 0.82f), tint(TEAL, 0.66f)});
-        heroBg.setCornerRadius(dp(20));
-        hero.setBackground(heroBg);
-        hero.setElevation(0);
-        hero.setClipToOutline(true);
         if (!todayPending.isEmpty() && !focus.isEmpty()) {
             final JSONObject cur = focus.get(0);
             long due = cur.optLong("due");
@@ -905,39 +898,18 @@ public class MainActivity extends Activity {
                     : Store.sameDay(due, now + 24L * 3600 * 1000) ? "明天 "
                     : Store.fmtDate(due) + " ";
             String cat = cur.optString("category", "其他");
-            TextView slot = tv(dayPrefix + Store.fmtTime(due)
+            LinearLayout topRow = new LinearLayout(this);
+            topRow.setOrientation(LinearLayout.HORIZONTAL);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView slot = tv((isCurrent ? "进行中，" : "下一件，") + dayPrefix
+                    + Store.fmtTime(due)
                     + ("其他".equals(cat) ? "" : " · " + cat),
-                    13, heroSub, false);
-            slot.setPadding(0, 0, 0, 0);
+                    12.5f, heroSub, false);
             slot.setMaxLines(1);
             slot.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            hero.addView(slot);
-            TextView heroTitle = tv(cur.optString("title"), 30, heroInk, true);
-            heroTitle.setPadding(0, dp(5), 0, 0);
-            heroTitle.setMaxLines(2);
-            heroTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            hero.addView(heroTitle);
-            long diffSec = (due - now) / 1000;
-            String remain = diffSec < -60
-                    ? "已逾期 " + fmtDurationCn(-diffSec)
-                    : diffSec <= 60 ? "已到时间"
-                    : "还有 " + fmtDurationCn(diffSec);
-            LinearLayout remainRow = new LinearLayout(this);
-            remainRow.setOrientation(LinearLayout.HORIZONTAL);
-            remainRow.setGravity(Gravity.CENTER_VERTICAL);
-            remainRow.setPadding(0, dp(8), 0, 0);
-            TextView remainTv = tv(remain, 22, heroInk, true);
-            remainTv.setMaxLines(1);
-            remainTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            remainRow.addView(remainTv, new LinearLayout.LayoutParams(0,
+            topRow.addView(slot, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView doneBtn = tv("✓ 完成", 15, Color.WHITE, true);
-            doneBtn.setGravity(Gravity.CENTER);
-            doneBtn.setMinHeight(dp(48));
-            doneBtn.setMinWidth(dp(88));
-            doneBtn.setPadding(dp(20), dp(12), dp(20), dp(12));
-            doneBtn.setBackground(ripple(rounded(TEAL, dp(24), 0), 0x33FFFFFF));
-            feedback(doneBtn);
+            TextView doneBtn = heroPill("✓ 完成");
             doneBtn.setContentDescription("完成 " + cur.optString("title"));
             doneBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -946,80 +918,148 @@ public class MainActivity extends Activity {
                     render();
                 }
             });
-            remainRow.addView(doneBtn);
-            hero.addView(remainRow);
-            feedback(hero);
-            hero.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { showPlanActions(cur); }
-            });
+            topRow.addView(doneBtn);
+            hero.addView(topRow);
+            hero.addView(heroTitleView(cur.optString("title"), heroInk));
+            long diffSec = (due - now) / 1000;
+            LinearLayout midRow = new LinearLayout(this);
+            midRow.setOrientation(LinearLayout.HORIZONTAL);
+            midRow.setGravity(Gravity.CENTER_VERTICAL);
+            midRow.setPadding(0, dp(4), 0, 0);
+            LinearLayout countCol = new LinearLayout(this);
+            countCol.setOrientation(LinearLayout.VERTICAL);
+            TextView remainLabel = tv(diffSec < -60 ? "已逾期"
+                    : diffSec <= 60 ? "已到时间" : "还有", 12.5f, heroSub, false);
+            remainLabel.setPadding(0, 0, 0, 0);
+            countCol.addView(remainLabel);
+            long absSec = Math.abs(diffSec);
+            String bigNum = absSec <= 60 ? "现在"
+                    : absSec < 48L * 3600 ? fmtDuration(absSec)
+                    : (absSec / 86400) + "天" + ((absSec % 86400) / 3600) + "小时";
+            TextView remainTv = tv(bigNum, 30, heroInk, true);
+            remainTv.setTextSize((absSec >= 48L * 3600 ? 27f : 33f)
+                    * fontScalePct / 100f);
+            remainTv.setLetterSpacing(-0.02f);
+            remainTv.setIncludeFontPadding(false);
+            remainTv.setPadding(0, dp(1), 0, 0);
+            remainTv.setMaxLines(1);
+            countCol.addView(remainTv);
+            midRow.addView(countCol, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             if (focus.size() > 1) {
+                LinearLayout nextCol = new LinearLayout(this);
+                nextCol.setOrientation(LinearLayout.VERTICAL);
                 for (int i = 1; i < Math.min(3, focus.size()); i++) {
                     JSONObject nx = focus.get(i);
                     String nxDay = Store.sameDay(nx.optLong("due"), now) ? ""
                             : Store.sameDay(nx.optLong("due"), now + 24L * 3600 * 1000)
                             ? "明天 " : Store.fmtDate(nx.optLong("due")) + " ";
-                    TextView nxTv = tv((i == 1 ? "接下来 " : "") + nxDay
-                            + Store.fmtTime(nx.optLong("due"))
-                            + " · " + nx.optString("title"), 13, heroSub, false);
-                    nxTv.setPadding(0, i == 1 ? dp(12) : dp(3), 0, 0);
-                    nxTv.setMaxLines(1);
-                    nxTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                    hero.addView(nxTv);
+                    TextView nxTime = tv(nxDay + Store.fmtTime(nx.optLong("due")),
+                            13, heroInk, true);
+                    nxTime.setPadding(0, i == 1 ? 0 : dp(6), 0, 0);
+                    nxTime.setMaxLines(1);
+                    nextCol.addView(nxTime);
+                    TextView nxTitle = tv(nx.optString("title"), 12.5f, heroSub, false);
+                    nxTitle.setPadding(0, 0, 0, 0);
+                    nxTitle.setMaxLines(1);
+                    nxTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    nextCol.addView(nxTitle);
                 }
+                LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(
+                        dp(112), ViewGroup.LayoutParams.WRAP_CONTENT);
+                nextLp.setMargins(dp(12), 0, 0, 0);
+                midRow.addView(nextCol, nextLp);
             }
+            hero.addView(midRow);
+            feedback(heroWrap);
+            heroWrap.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showPlanActions(cur); }
+            });
         } else {
-            // Compact all-done / empty state: no giant card, no explanation.
+            // Compact all-done / empty: same skeleton, no giant pill,
+            // title full-width on one line (never wraps).
+            LinearLayout topRow = new LinearLayout(this);
+            topRow.setOrientation(LinearLayout.HORIZONTAL);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
             TextView slot = tv(totalToday > 0 ? "今天 · 已完成" : "今天 · 还没有安排",
-                    13, heroSub, false);
-            hero.addView(slot);
-            LinearLayout doneRow = new LinearLayout(this);
-            doneRow.setOrientation(LinearLayout.HORIZONTAL);
-            doneRow.setGravity(Gravity.CENTER_VERTICAL);
-            doneRow.setPadding(0, dp(5), 0, 0);
-            TextView heroTitle = tv(totalToday > 0 ? (doneToday == 0 ? "今天已处理完" : "今天都完成了") : "安排点什么吧",
-                    26, heroInk, true);
-            doneRow.addView(heroTitle, new LinearLayout.LayoutParams(0,
+                    12.5f, heroSub, false);
+            slot.setMaxLines(1);
+            topRow.addView(slot, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView newBtn = tv("＋ 新建规划", 15, Color.WHITE, true);
-            newBtn.setGravity(Gravity.CENTER);
-            newBtn.setMinHeight(dp(48));
-            newBtn.setPadding(dp(18), dp(12), dp(18), dp(12));
-            newBtn.setBackground(ripple(rounded(TEAL, dp(24), 0), 0x33FFFFFF));
-            feedback(newBtn);
+            TextView newBtn = heroPill("＋ 新建");
+            newBtn.setContentDescription("新建规划");
             newBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { showPlanEditor(null); }
             });
-            doneRow.addView(newBtn);
-            hero.addView(doneRow);
-            if (totalToday > 0) {
-                TextView summary = tv("完成 " + doneToday
-                        + (skippedToday > 0 ? " · 跳过 " + skippedToday : "")
-                        + " · 共 " + totalToday + " 件", 13, heroSub, false);
-                summary.setPadding(0, dp(8), 0, dp(4));
-                hero.addView(summary);
-            }
+            topRow.addView(newBtn);
+            hero.addView(topRow);
+            hero.addView(heroTitleView(totalToday > 0
+                    ? (doneToday == 0 ? "今天已处理完" : "今天都完成了")
+                    : "安排点什么吧", heroInk));
+            LinearLayout midRow = new LinearLayout(this);
+            midRow.setOrientation(LinearLayout.HORIZONTAL);
+            midRow.setGravity(Gravity.CENTER_VERTICAL);
+            midRow.setPadding(0, dp(4), 0, 0);
+            LinearLayout countCol = new LinearLayout(this);
+            countCol.setOrientation(LinearLayout.VERTICAL);
+            TextView summary = tv(totalToday > 0
+                    ? "完成 " + doneToday
+                    + (skippedToday > 0 ? " · 跳过 " + skippedToday : "")
+                    + " · 共 " + totalToday + " 件"
+                    : "今日安排", 12.5f, heroSub, false);
+            summary.setPadding(0, 0, 0, 0);
+            summary.setMaxLines(1);
+            summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            countCol.addView(summary);
+            TextView bigTv = tv(totalToday > 0
+                    ? doneToday + " / " + totalToday : "0 件", 30, heroInk, true);
+            bigTv.setTextSize(30f * fontScalePct / 100f);
+            bigTv.setLetterSpacing(-0.02f);
+            bigTv.setIncludeFontPadding(false);
+            bigTv.setPadding(0, dp(1), 0, 0);
+            bigTv.setMaxLines(1);
+            countCol.addView(bigTv);
+            midRow.addView(countCol, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             if (!upcoming.isEmpty()) {
-                JSONObject nx = upcoming.get(0);
-                String nxDay = Store.sameDay(nx.optLong("due"), now + 24L * 3600 * 1000)
-                        ? "明天 " : Store.fmtDate(nx.optLong("due")) + " ";
-                TextView nxTv = tv("接下来 " + nxDay + Store.fmtTime(nx.optLong("due"))
-                        + " · " + nx.optString("title"), 13, heroSub, false);
-                nxTv.setPadding(0, dp(8), 0, dp(4));
-                nxTv.setMaxLines(1);
-                nxTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                hero.addView(nxTv);
+                LinearLayout nextCol = new LinearLayout(this);
+                nextCol.setOrientation(LinearLayout.VERTICAL);
+                for (int i = 0; i < Math.min(2, upcoming.size()); i++) {
+                    JSONObject nx = upcoming.get(i);
+                    String nxDay = Store.sameDay(nx.optLong("due"),
+                            now + 24L * 3600 * 1000)
+                            ? "明天 " : Store.fmtDate(nx.optLong("due")) + " ";
+                    TextView nxTime = tv(nxDay + Store.fmtTime(nx.optLong("due")),
+                            13, heroInk, true);
+                    nxTime.setPadding(0, i == 0 ? 0 : dp(6), 0, 0);
+                    nxTime.setMaxLines(1);
+                    nextCol.addView(nxTime);
+                    TextView nxTitle = tv(nx.optString("title"), 12.5f, heroSub, false);
+                    nxTitle.setPadding(0, 0, 0, 0);
+                    nxTitle.setMaxLines(1);
+                    nxTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    nextCol.addView(nxTitle);
+                }
+                LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(
+                        dp(112), ViewGroup.LayoutParams.WRAP_CONTENT);
+                nextLp.setMargins(dp(12), 0, 0, 0);
+                midRow.addView(nextCol, nextLp);
             }
+            hero.addView(midRow);
         }
         List<JSONObject> heroDayEntries =
                 Store.scheduleEntriesOnDay(root, startToday);
         if (!heroDayEntries.isEmpty()) {
             hero.addView(dayTimeline(heroDayEntries, now));
         }
+        heroWrap.addView(hero, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         heroLp.setMargins(0, dp(12), 0, 0);
-        hero.setLayoutParams(heroLp);
-        content.addView(hero);
+        heroWrap.setLayoutParams(heroLp);
+        content.addView(heroWrap);
         content.addView(poemCardToday(root, now));
         content.addView(philoCardToday(root, now));
 
@@ -1414,13 +1454,94 @@ public class MainActivity extends Activity {
         return track;
     }
 
-    /** Day timeline (v3.0, after reference workbench card): hour scale
-     *  with today's task markers + current-time indicator, drawn for a
-     *  light hero background. Done = filled teal with check, skipped =
-     *  gray hollow, overdue pending = red, next pending = large ring,
-     *  later pending = white dot with teal ring. Range adapts to tasks. */
+    /** Hero background v3.1: light cyan gradient + fine wave-contour
+     *  texture at low alpha, rounded clip. Dark mode lifted, not deep. */
+    private View heroBackground() {
+        View v = new View(this) {
+            @Override protected void onMeasure(int wSpec, int hSpec) {
+                // desired size 0: FrameLayout stretches MATCH_PARENT
+                // child to the frame (sized by the hero content) in layout
+                setMeasuredDimension(0, 0);
+            }
+            @Override protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                float w = getWidth(), h = getHeight();
+                if (w <= 0 || h <= 0) return;
+                float r = dp(20);
+                android.graphics.Path clip = new android.graphics.Path();
+                clip.addRoundRect(new android.graphics.RectF(0, 0, w, h),
+                        r, r, android.graphics.Path.Direction.CW);
+                canvas.save();
+                canvas.clipPath(clip);
+                Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+                bg.setShader(new android.graphics.LinearGradient(0, 0, w, h,
+                        darkMode ? shade(TEAL_DEEP, 0.40f) : tint(TEAL_BRIGHT, 0.84f),
+                        darkMode ? shade(TEAL_DEEP, 0.62f) : tint(TEAL, 0.58f),
+                        android.graphics.Shader.TileMode.CLAMP));
+                canvas.drawRect(0, 0, w, h, bg);
+                // soft highlight, top right
+                Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+                glow.setColor(darkMode ? 0x14FFFFFF : 0x40FFFFFF);
+                canvas.drawCircle(w * 0.88f, -h * 0.25f, w * 0.42f, glow);
+                // wave contours
+                Paint wave = new Paint(Paint.ANTI_ALIAS_FLAG);
+                wave.setStyle(Paint.Style.STROKE);
+                wave.setStrokeWidth(dpf(1f));
+                for (int i = 0; i < 9; i++) {
+                    wave.setColor(i % 2 == 0
+                            ? (darkMode ? 0x1AFFFFFF : 0x2EFFFFFF)
+                            : (darkMode ? 0x14000000 : 0x140B6B6B));
+                    float baseY = h * (0.08f + i * 0.115f);
+                    float amp = dp(7) + (i % 3) * dp(3);
+                    float phase = i * 0.9f;
+                    android.graphics.Path p = new android.graphics.Path();
+                    for (float x = -dp(8); x <= w + dp(8); x += dp(8)) {
+                        float y = baseY + (float) Math.sin(
+                                x / (w * 0.30f) * Math.PI + phase) * amp
+                                + x * 0.045f;
+                        if (x <= -dp(8) + 1) p.moveTo(x, y); else p.lineTo(x, y);
+                    }
+                    canvas.drawPath(p, wave);
+                }
+                canvas.restore();
+            }
+        };
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return v;
+    }
+
+    /** Small white pill (reference card): 完成 / 新建. */
+    private TextView heroPill(String text) {
+        TextView b = tv(text, 13.5f, darkMode ? 0xFF075E63 : TEAL_DEEP, true);
+        b.setGravity(Gravity.CENTER);
+        b.setMinHeight(dp(38));
+        b.setMinWidth(dp(76));
+        b.setPadding(dp(14), dp(7), dp(14), dp(7));
+        b.setIncludeFontPadding(false);
+        b.setBackground(ripple(rounded(Color.WHITE, dp(19), 0), accentAlpha(0x22)));
+        b.setElevation(dpf(1f));
+        feedback(b);
+        return b;
+    }
+
+    /** Hero title: always one line, size steps down with length. */
+    private TextView heroTitleView(String text, int color) {
+        int len = text == null ? 0 : text.length();
+        float size = len <= 7 ? 29f : len <= 10 ? 25f : len <= 14 ? 22f : 20f;
+        TextView t = tv(text, 26, color, true);
+        t.setTextSize(size * fontScalePct / 100f);
+        t.setLetterSpacing(-0.015f);
+        t.setIncludeFontPadding(false);
+        t.setPadding(0, dp(5), 0, 0);
+        t.setMaxLines(1);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return t;
+    }
+
+    /** Day timeline v3.1 (reference card): task blocks on a band,
+     *  hatched elapsed segment, next-item labels above the band,
+     *  hour scale 9/12/15/18/21 below, now indicator through band. */
     private View dayTimeline(final List<JSONObject> entries, final long now) {
-        // next pending = first pending not yet done (overdue counts first)
         long nextDue = Long.MAX_VALUE;
         for (JSONObject e : entries) {
             if (Store.ST_PENDING.equals(e.optString("status"))) {
@@ -1432,112 +1553,162 @@ public class MainActivity extends Activity {
             @Override protected void onDraw(Canvas canvas) {
                 super.onDraw(canvas);
                 float w = getWidth();
-                float pad = dp(10);
-                float y = dp(24);
+                float pad = dp(4);
+                float bandTop = dp(27), bandH = dp(26);
+                float bandBot = bandTop + bandH;
                 long startToday = Store.startOfDay(now);
-                // adaptive range: cover tasks + now, at least 8:00-22:00
                 float lo = 8f, hi = 22f;
                 for (JSONObject e : entries) {
-                    float h = (e.optLong("due") - startToday) / 3600000f;
-                    if (h >= 0 && h <= 24) { lo = Math.min(lo, h); hi = Math.max(hi, h); }
+                    float hh = (e.optLong("due") - startToday) / 3600000f;
+                    if (hh >= 0 && hh <= 24) { lo = Math.min(lo, hh); hi = Math.max(hi, hh); }
                 }
                 float nowH = (now - startToday) / 3600000f;
                 lo = Math.max(0f, (float) Math.floor(Math.min(lo, nowH)));
                 hi = Math.min(24f, (float) Math.ceil(Math.max(hi, nowH)));
                 if (hi - lo < 6f) hi = Math.min(24f, lo + 6f);
                 final float rangeLo = lo, rangeHi = hi;
-                // track: elapsed part teal, remaining hairline
-                Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
-                track.setStrokeWidth(dp(3));
-                track.setStrokeCap(Paint.Cap.ROUND);
-                track.setColor(darkMode ? 0x40FFFFFF : tint(TEAL, 0.55f));
-                canvas.drawLine(pad, y, w - pad, y, track);
-                float nowX = pad + (w - 2 * pad)
-                        * Math.max(0f, Math.min(1f, (nowH - rangeLo) / (rangeHi - rangeLo)));
-                track.setColor(TEAL);
-                if (nowX > pad) canvas.drawLine(pad, y, nowX, y, track);
-                // hour ticks + labels every 3h
+                java.util.function.Function<Float, Float> xOf = new java.util.function.Function<Float, Float>() {
+                    @Override public Float apply(Float hour) {
+                        float f = Math.max(0f, Math.min(1f,
+                                (hour - rangeLo) / (rangeHi - rangeLo)));
+                        return pad + (w - 2 * pad) * f;
+                    }
+                };
+                float nowX = xOf.apply(nowH);
+                // band
+                android.graphics.RectF band = new android.graphics.RectF(
+                        pad, bandTop, w - pad, bandBot);
+                Paint bandPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                bandPaint.setColor(darkMode ? 0x24FFFFFF : 0x59FFFFFF);
+                canvas.drawRoundRect(band, dp(8), dp(8), bandPaint);
+                Paint bandStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+                bandStroke.setStyle(Paint.Style.STROKE);
+                bandStroke.setStrokeWidth(dpf(1f));
+                bandStroke.setColor(darkMode ? 0x33FFFFFF : 0x2E0B6B6B);
+                canvas.drawRoundRect(band, dp(8), dp(8), bandStroke);
+                // hatched elapsed segment
+                if (nowX > pad + dp(2)) {
+                    canvas.save();
+                    android.graphics.Path clip = new android.graphics.Path();
+                    clip.addRoundRect(band, dp(8), dp(8),
+                            android.graphics.Path.Direction.CW);
+                    canvas.clipPath(clip);
+                    canvas.clipRect(pad, bandTop, nowX, bandBot);
+                    Paint hatch = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    hatch.setColor(darkMode ? 0x38FFFFFF : 0x420B7A7A);
+                    hatch.setStrokeWidth(dpf(2f));
+                    for (float x = pad - bandH; x < nowX; x += dp(7)) {
+                        canvas.drawLine(x, bandBot, x + bandH, bandTop, hatch);
+                    }
+                    canvas.restore();
+                }
+                // hour labels below
                 Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
                 tp.setColor(darkMode ? 0xB3FFFFFF : MUTED);
                 tp.setTextSize(11f * getResources().getDisplayMetrics().scaledDensity
                         * fontScalePct / 100f);
                 tp.setTextAlign(Paint.Align.CENTER);
-                Paint tick = new Paint(Paint.ANTI_ALIAS_FLAG);
-                tick.setColor(darkMode ? 0x66FFFFFF : tint(TEAL, 0.35f));
-                tick.setStrokeWidth(dp(2));
-                tick.setStrokeCap(Paint.Cap.ROUND);
                 int firstTick = (int) Math.ceil(rangeLo / 3f) * 3;
-                for (int h = firstTick; h <= rangeHi; h += 3) {
-                    float x = pad + (w - 2 * pad) * (h - rangeLo) / (rangeHi - rangeLo);
-                    canvas.drawLine(x, y - dp(4), x, y + dp(4), tick);
-                    canvas.drawText(String.valueOf(h), x, y + dp(20), tp);
+                for (int hh = firstTick; hh <= rangeHi; hh += 3) {
+                    canvas.drawText(String.valueOf(hh), xOf.apply((float) hh),
+                            bandBot + dp(16), tp);
                 }
-                // task markers
-                Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
-                Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-                ring.setStyle(Paint.Style.STROKE);
-                Paint check = new Paint(Paint.ANTI_ALIAS_FLAG);
-                check.setColor(Color.WHITE);
-                check.setStrokeWidth(dp(2));
-                check.setStrokeCap(Paint.Cap.ROUND);
-                check.setStrokeJoin(Paint.Join.ROUND);
-                check.setStyle(Paint.Style.STROKE);
+                // task blocks
+                Paint block = new Paint(Paint.ANTI_ALIAS_FLAG);
+                Paint blockStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+                blockStroke.setStyle(Paint.Style.STROKE);
+                Paint glyph = new Paint(Paint.ANTI_ALIAS_FLAG);
+                glyph.setTextAlign(Paint.Align.CENTER);
+                glyph.setTypeface(Typeface.DEFAULT_BOLD);
+                glyph.setTextSize(12f * getResources().getDisplayMetrics().scaledDensity
+                        * fontScalePct / 100f);
+                float blockW = dp(36);
                 for (JSONObject e : entries) {
-                    float h = (e.optLong("due") - startToday) / 3600000f;
-                    if (h < 0 || h > 24) continue;
-                    float x = pad + (w - 2 * pad)
-                            * Math.max(0f, Math.min(1f, (h - rangeLo) / (rangeHi - rangeLo)));
+                    float hh = (e.optLong("due") - startToday) / 3600000f;
+                    if (hh < 0 || hh > 24) continue;
+                    float cx = xOf.apply(hh);
+                    float left = Math.max(pad + dp(2),
+                            Math.min(w - pad - dp(2) - blockW, cx - blockW / 2));
+                    android.graphics.RectF r = new android.graphics.RectF(
+                            left, bandTop + dp(2), left + blockW, bandBot - dp(2));
                     String st = e.optString("status");
+                    String title = e.optString("title");
+                    String g = title.isEmpty() ? "·" : title.substring(0, 1);
+                    int fill, stroke, glyphColor;
                     if (Store.ST_DONE.equals(st)) {
-                        dot.setColor(TEAL);
-                        canvas.drawCircle(x, y, dp(7), dot);
-                        android.graphics.Path ck = new android.graphics.Path();
-                        ck.moveTo(x - dpf(3.5f), y);
-                        ck.lineTo(x - dp(1), y + dpf(2.5f));
-                        ck.lineTo(x + dpf(3.5f), y - dpf(2.5f));
-                        canvas.drawPath(ck, check);
+                        fill = TEAL; stroke = 0; glyphColor = Color.WHITE; g = "✓";
                     } else if (Store.ST_SKIPPED.equals(st)) {
-                        dot.setColor(darkMode ? 0xFF3A3A3C : 0xFFE9E9EB);
-                        canvas.drawCircle(x, y, dpf(5.5f), dot);
-                        ring.setColor(FAINT); ring.setStrokeWidth(dpf(1.5f));
-                        canvas.drawCircle(x, y, dpf(5.5f), ring);
+                        fill = darkMode ? 0xFF3A3A3C : 0xFFE9E9EB;
+                        stroke = FAINT; glyphColor = FAINT; g = "–";
                     } else if (e.optLong("due") == nextPendingDue) {
-                        dot.setColor(Color.WHITE);
-                        canvas.drawCircle(x, y, dp(8), dot);
-                        ring.setColor(TEAL_DEEP); ring.setStrokeWidth(dp(3));
-                        canvas.drawCircle(x, y, dp(8), ring);
-                        dot.setColor(TEAL_DEEP);
-                        canvas.drawCircle(x, y, dpf(2.5f), dot);
+                        fill = Color.WHITE; stroke = TEAL_DEEP;
+                        glyphColor = darkMode ? 0xFF075E63 : TEAL_DEEP;
                     } else if (e.optLong("due") < now) {
-                        dot.setColor(RED);
-                        canvas.drawCircle(x, y, dp(6), dot);
+                        fill = RED; stroke = 0; glyphColor = Color.WHITE; g = "!";
                     } else {
-                        dot.setColor(Color.WHITE);
-                        canvas.drawCircle(x, y, dp(6), dot);
-                        ring.setColor(TEAL); ring.setStrokeWidth(dpf(2.5f));
-                        canvas.drawCircle(x, y, dp(6), ring);
+                        fill = darkMode ? 0xCCFFFFFF : 0xE6FFFFFF;
+                        stroke = TEAL; glyphColor = darkMode ? 0xFF075E63 : TEAL_DEEP;
                     }
+                    block.setColor(fill);
+                    canvas.drawRoundRect(r, dp(7), dp(7), block);
+                    if (stroke != 0) {
+                        blockStroke.setColor(stroke);
+                        blockStroke.setStrokeWidth(
+                                e.optLong("due") == nextPendingDue ? dpf(2.5f) : dpf(1.5f));
+                        canvas.drawRoundRect(r, dp(7), dp(7), blockStroke);
+                    }
+                    glyph.setColor(glyphColor);
+                    Paint.FontMetrics fm = glyph.getFontMetrics();
+                    canvas.drawText(g, r.centerX(),
+                            r.centerY() - (fm.ascent + fm.descent) / 2, glyph);
                 }
-                // now indicator: line + label above
+                // now indicator through band
                 Paint np = new Paint(Paint.ANTI_ALIAS_FLAG);
-                np.setColor(TEAL_DEEP);
+                np.setColor(darkMode ? Color.WHITE : TEAL_DEEP);
                 np.setStrokeWidth(dpf(2.5f));
                 np.setStrokeCap(Paint.Cap.ROUND);
-                canvas.drawLine(nowX, y - dp(11), nowX, y + dp(11), np);
-                Paint nl = new Paint(Paint.ANTI_ALIAS_FLAG);
-                nl.setColor(TEAL_DEEP);
-                nl.setTypeface(Typeface.DEFAULT_BOLD);
-                nl.setTextSize(11f * getResources().getDisplayMetrics().scaledDensity
+                canvas.drawLine(nowX, bandTop - dp(4), nowX, bandBot + dp(4), np);
+                // labels above band: next pending + following pending
+                Paint lp2 = new Paint(Paint.ANTI_ALIAS_FLAG);
+                lp2.setTypeface(Typeface.DEFAULT_BOLD);
+                lp2.setTextSize(11.5f * getResources().getDisplayMetrics().scaledDensity
                         * fontScalePct / 100f);
-                nl.setTextAlign(Paint.Align.CENTER);
-                float labelX = Math.max(dp(26), Math.min(w - dp(26), nowX));
-                canvas.drawText("现在 " + Store.fmtTime(now), labelX, dp(11), nl);
+                lp2.setTextAlign(Paint.Align.CENTER);
+                int labeled = 0;
+                float lastLabelX = -9999f;
+                for (JSONObject e : entries) {
+                    if (labeled >= 2) break;
+                    if (!Store.ST_PENDING.equals(e.optString("status"))) continue;
+                    float hh = (e.optLong("due") - startToday) / 3600000f;
+                    if (hh < 0 || hh > 24) continue;
+                    float cx = xOf.apply(hh);
+                    if (labeled > 0 && Math.abs(cx - lastLabelX) < dp(96)) continue;
+                    String label = Store.fmtTime(e.optLong("due"))
+                            + " " + e.optString("title");
+                    float maxW = dp(120);
+                    if (lp2.measureText(label) > maxW) {
+                        int n = lp2.breakText(label, true, maxW - dp(8), null);
+                        label = label.substring(0, Math.max(1, n)) + "…";
+                    }
+                    float lx = Math.max(dp(44), Math.min(w - dp(44), cx));
+                    lp2.setColor(labeled == 0
+                            ? (darkMode ? Color.WHITE : TEAL_DEEP)
+                            : (darkMode ? 0xD9FFFFFF : MUTED));
+                    canvas.drawText(label, lx, dp(16), lp2);
+                    lastLabelX = cx;
+                    labeled++;
+                }
+                if (labeled == 0) {
+                    lp2.setColor(darkMode ? 0xD9FFFFFF : MUTED);
+                    float lx = Math.max(dp(40), Math.min(w - dp(40), nowX));
+                    canvas.drawText("现在 " + Store.fmtTime(now), lx, dp(16), lp2);
+                }
             }
         };
         v.setContentDescription("今日时间轴：共 " + entries.size() + " 件安排");
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
-        lp.setMargins(0, dp(10), 0, dp(2));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(76));
+        lp.setMargins(0, dp(8), 0, dp(2));
         v.setLayoutParams(lp);
         return v;
     }
@@ -6953,7 +7124,7 @@ public class MainActivity extends Activity {
         content.addView(sectionTitle("关于"));
         LinearLayout about = groupCard();
         about.addView(valueRow(R.drawable.ic_leaf, TEAL, "青悠记",
-                "版本 3.0", new View.OnClickListener() {
+                "版本 3.1", new View.OnClickListener() {
                     @Override public void onClick(View v) { onVersionTap(); }
                 }));
         about.addView(rowDivider());
@@ -6963,7 +7134,7 @@ public class MainActivity extends Activity {
                 }));
         about.addView(rowDivider());
         about.addView(valueRow(R.drawable.ic_list, TEAL, "更新记录",
-                "v3.0", new View.OnClickListener() {
+                "v3.1", new View.OnClickListener() {
                     @Override public void onClick(View v) { showChangelogSheet(); }
                 }));
         about.addView(rowDivider());
@@ -6971,7 +7142,7 @@ public class MainActivity extends Activity {
                 "本地存储 · 同步默认关闭", null));
         content.addView(about);
 
-        TextView version = tv("青悠记 v3.0 · 本地规划提醒", 12, FAINT, false);
+        TextView version = tv("青悠记 v3.1 · 本地规划提醒", 12, FAINT, false);
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(18), 0, dp(12));
         version.setOnClickListener(new View.OnClickListener() {
@@ -7881,6 +8052,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(4), dp(2), dp(4), dp(10));
         sheet.addView(title);
         String[][] entries = {
+                {"v3.1", "今日英雄卡按参考卡重做：紧凑高度，顶部小字（下一件/进行中+时间）+右上白色小药丸（完成/新建），大标题一行不折行（字号随长度自适应），剩余时间大数字倒计时+右侧接下来两件事，底部时间轴改任务块（完成打勾/跳过灰/逾期红/下一件白块描边，块上标首字）+已过段斜纹+接下来事项标签+9/12/15/18/21刻度；浅青渐变加细线波纹纹理有层次；进行中/下一件/已完成/无安排四状态同一紧凑骨架。"},
                 {"v3.0", "侧边栏顶部固定五段「全部/规划/记录/文学/设置」真正生效：点分区只显示该组并同步切换底部栏，抽屉停留不关；点「全部」显示所有分组。今日英雄卡时间条重做：任务时间点标记（完成打勾/跳过灰/逾期红/下一件大圆环）+「现在」指示，无安排不空占。配色整体提亮，英雄卡浅青洗色+深字。新增 HANDOFF.md 交接文档。"},
                 {"v2.9", "侧边栏点分区（规划/记录/文学/设置）只切换底部按钮并高亮分区，停留在侧边栏、当前页面定住不跳；再点具体子模块才关抽屉跳页。「工具」分区改名「设置」（设置/参数/开发/更新），不再与设置重复。展开面板限高（最高占屏 72%）并加关闭按钮，可点外部或下滑关闭，不再占满屏难关。设计系统重构：iOS 系统灰分组背景+白卡、SF 字阶、单一青色强调、卡片圆角 16 无阴影细分隔线、底部栏毛玻璃、侧边栏彩色圆角方图标+chevron、按钮/chip/输入统一圆角。"},
                 {"v2.8", "新图标「波纹圆环」（时钟圆环缺口生青叶、一笔波浪穿过圆心，综合心钟/圆环青叶/青波三案）；其余功能不变。"},

@@ -2,7 +2,7 @@
 
 > 目的：即使原开发者/原 agent 的记忆全部丢失，clone 本仓库后读完本文 +
 > `README.md` + `CHANGELOG.md` + `DESIGN.md`，即可继续开发、构建、发版。
-> 最后更新：v3.0（2026-12-30，versionCode 21）。
+> 最后更新：v3.1（2026-12-30，versionCode 22）。
 
 ## 1. 这是什么
 
